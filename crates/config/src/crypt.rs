@@ -107,8 +107,29 @@ pub fn decrypt_bytes_bounded<'a>(
         }
         None => secret_keys,
     };
+    // A host may append plaintext sections after the armor end marker
+    // (fork patch: the CMFA adapter appends its mitm: module section to
+    // the profile file). Split them off, decrypt the armor, and append
+    // the trailing text to the plaintext so the merged YAML parses.
+    const ARMOR_END: &[u8] = b"-----END AGE ENCRYPTED FILE-----";
+    let (armored, trailing) = match data
+        .windows(ARMOR_END.len())
+        .position(|window| window == ARMOR_END)
+    {
+        Some(end) => {
+            let split = end + ARMOR_END.len();
+            let rest = &data[split..];
+            let rest = rest.strip_prefix(b"\r\n").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
+            if rest.iter().all(|byte| byte.is_ascii_whitespace()) {
+                (data, &[][..])
+            } else {
+                (&data[..split], rest)
+            }
+        }
+        None => (data, &[][..]),
+    };
     let identities = identities(secret_keys)?;
-    let decryptor = Decryptor::new_buffered(ArmoredReader::new(data))
+    let decryptor = Decryptor::new_buffered(ArmoredReader::new(armored))
         .map_err(|err| ConfigError::new(err.to_string()))?;
     let reader = decryptor
         .decrypt(
@@ -117,13 +138,23 @@ pub fn decrypt_bytes_bounded<'a>(
                 .map(|identity| identity.as_ref() as &dyn Identity),
         )
         .map_err(|err| ConfigError::new(err.to_string()))?;
-    let plain = read_to_vec_bounded(reader, limit).map_err(|err| {
+    let mut plain = read_to_vec_bounded(reader, limit).map_err(|err| {
         if let Some(exceeded) = BudgetExceeded::from_io(&err) {
             ConfigError::from_source(exceeded)
         } else {
             ConfigError::from_source(err)
         }
     })?;
+    if !trailing.is_empty() {
+        tracing::info!(
+            "[Age] appended {} bytes of plaintext after the armor end marker",
+            trailing.len()
+        );
+        if !plain.ends_with(b"\n") {
+            plain.push(b'\n');
+        }
+        plain.extend_from_slice(trailing);
+    }
     Ok(Cow::Owned(plain))
 }
 
@@ -203,6 +234,16 @@ mod tests {
     fn a_profile_has_no_size_limit() {
         let profile = vec![b'#'; concord_common::budget::DEFAULT_RESOURCE_LIMIT as usize + 1];
         assert_eq!(decrypt_config(&profile, &[]).unwrap().len(), profile.len());
+    }
+
+    #[test]
+    fn plaintext_appended_after_the_armor_end_marker_is_kept() {
+        let identity = age::pq::Identity::generate();
+        let secret = identity.to_string();
+        let armored = age::encrypt_and_armor(&identity.to_public(), b"mode: rule\n").unwrap();
+        let merged = format!("{armored}mitm:\n  enable: true\n");
+        let plain = decrypt_config(merged.as_bytes(), &[secret.expose_secret()]).unwrap();
+        assert_eq!(&*plain, b"mode: rule\nmitm:\n  enable: true\n");
     }
 
     #[test]
