@@ -4,7 +4,7 @@ Concord already takes these from the references; keep them unless the reference 
 
 - [language-neutral] **An age secret key** is read only with its upper-case prefix, as mihomo reads it: its
   `metacubex/age 20260603010618` takes `AGE-SECRET-KEY-1` (X25519) and `AGE-SECRET-KEY-PQ-1` (post-quantum)
-  (`parse.go:55-58`) and rejects an all-lowercase key. Concord takes only the X25519 one.
+  (`parse.go:55-58`) and rejects an all-lowercase key. This fork takes both, matching mihomo (upstream Concord takes only the X25519 one).
   `a_lowercased_secret_key_is_rejected` holds the lowercase rejection.
 - [language-neutral] **HTTP/2 client liveness** follows the Go HTTP/2 clients mihomo runs: the idle timer restarts
   on every frame read, and when it fires a PING goes out and the connection closes if it is not answered. gun, XHTTP

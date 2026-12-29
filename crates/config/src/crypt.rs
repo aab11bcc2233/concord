@@ -16,15 +16,6 @@ pub fn is_armored(data: &[u8]) -> bool {
 fn identities(secret_keys: &[&str]) -> Result<Vec<Box<dyn Identity + Send + Sync>>> {
     let mut out = Vec::new();
     for key in secret_keys {
-        if key.lines().any(|line| {
-            line.trim()
-                .to_ascii_uppercase()
-                .starts_with("AGE-SECRET-KEY-PQ-")
-        }) {
-            return Err(ConfigError::new(
-                "post-quantum (AGE-SECRET-KEY-PQ-1) keys are not supported by this core",
-            ));
-        }
         let file = IdentityFile::from_buffer(BufReader::new(key.as_bytes()))
             .map_err(|err| ConfigError::new(err.to_string()))?;
         let parsed = file
@@ -101,12 +92,14 @@ mod tests {
     use age::x25519;
 
     #[test]
-    fn a_post_quantum_key_is_named_as_unsupported() {
-        let err = verify_secret_key("AGE-SECRET-KEY-PQ-1QQQQ").unwrap_err();
-        assert_eq!(
-            err.message(),
-            "post-quantum (AGE-SECRET-KEY-PQ-1) keys are not supported by this core"
-        );
+    fn a_post_quantum_key_round_trips() {
+        let identity = age::pq::Identity::generate();
+        let secret = identity.to_string();
+        assert!(secret.expose_secret().starts_with("AGE-SECRET-KEY-PQ-1"));
+        verify_secret_key(secret.expose_secret()).unwrap();
+        let armored = age::encrypt_and_armor(&identity.to_public(), b"proxies: []\n").unwrap();
+        let plain = decrypt_config(armored.as_bytes(), &[secret.expose_secret()]).unwrap();
+        assert_eq!(&*plain, b"proxies: []\n");
     }
 
     #[test]
