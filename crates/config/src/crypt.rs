@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::io::BufReader;
+use std::sync::RwLock;
 
 use age::armor::ArmoredReader;
 use age::{Decryptor, Identity, IdentityFile};
@@ -30,6 +31,48 @@ pub fn verify_secret_key(secret_key: &str) -> Result<()> {
     identities(&[secret_key]).map(|_| ())
 }
 
+/// The host-supplied global age secret key (fork patch, matching mihomo's
+/// `SetGlobalSecretKeys`): decrypts an armored profile and any provider
+/// whose own `age-secret-key` is unset, so the key lives in the host app
+/// instead of the profile file. Memory only, never persisted.
+static GLOBAL_AGE_SECRET_KEY: RwLock<Option<String>> = RwLock::new(None);
+
+fn key_kind(key: &str) -> &'static str {
+    if key.contains("AGE-SECRET-KEY-PQ-") {
+        "post-quantum"
+    } else {
+        "x25519"
+    }
+}
+
+/// Sets or clears (`None`, or an empty string) the global key. A malformed
+/// key is refused and the previous one stays in force.
+pub fn set_global_age_secret_key(key: Option<&str>) -> Result<()> {
+    let key = key.filter(|key| !key.trim().is_empty());
+    if let Some(key) = key {
+        verify_secret_key(key)?;
+    }
+    let mut slot = GLOBAL_AGE_SECRET_KEY
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = key.map(str::to_owned);
+    match key {
+        Some(key) => tracing::info!(
+            "[Age] global secret key set ({}), profile and provider decryption fall back to it",
+            key_kind(key)
+        ),
+        None => tracing::info!("[Age] global secret key cleared"),
+    }
+    Ok(())
+}
+
+fn global_age_secret_key() -> Option<String> {
+    GLOBAL_AGE_SECRET_KEY
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
 pub fn decrypt_bytes_bounded<'a>(
     data: &'a [u8],
     secret_keys: &[&str],
@@ -46,6 +89,24 @@ pub fn decrypt_bytes_bounded<'a>(
         }
         return Ok(Cow::Borrowed(data));
     }
+    // No key of its own: fall back to the host's global key, if any.
+    let global = if secret_keys.is_empty() {
+        global_age_secret_key()
+    } else {
+        None
+    };
+    let global_slice;
+    let secret_keys: &[&str] = match &global {
+        Some(key) => {
+            tracing::info!(
+                "[Age] decrypting with the global secret key ({})",
+                key_kind(key)
+            );
+            global_slice = [key.as_str()];
+            &global_slice
+        }
+        None => secret_keys,
+    };
     let identities = identities(secret_keys)?;
     let decryptor = Decryptor::new_buffered(ArmoredReader::new(data))
         .map_err(|err| ConfigError::new(err.to_string()))?;
@@ -100,6 +161,21 @@ mod tests {
         let armored = age::encrypt_and_armor(&identity.to_public(), b"proxies: []\n").unwrap();
         let plain = decrypt_config(armored.as_bytes(), &[secret.expose_secret()]).unwrap();
         assert_eq!(&*plain, b"proxies: []\n");
+    }
+
+    #[test]
+    fn the_global_key_decrypts_when_no_key_is_given() {
+        let identity = age::pq::Identity::generate();
+        let secret = identity.to_string();
+        let armored = age::encrypt_and_armor(&identity.to_public(), b"proxies: []\n").unwrap();
+        set_global_age_secret_key(Some(secret.expose_secret())).unwrap();
+        let plain = decrypt_config(armored.as_bytes(), &[]).unwrap();
+        assert_eq!(&*plain, b"proxies: []\n");
+        // A malformed key is refused and the previous one stays.
+        assert!(set_global_age_secret_key(Some("not a key")).is_err());
+        assert!(decrypt_config(armored.as_bytes(), &[]).is_ok());
+        set_global_age_secret_key(None).unwrap();
+        assert!(decrypt_config(armored.as_bytes(), &[]).is_err());
     }
 
     #[test]

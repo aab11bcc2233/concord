@@ -27,6 +27,17 @@ fn credentials(lines: Vec<String>) -> Result<Vec<Credential>, ApiError> {
     users.ok_or_else(|| ApiError::invalid_field("authentication", "a line is not `user:password`"))
 }
 
+/// Applies a host age key (fork patch): absent keeps the key in force,
+/// empty clears it. Set before the profile is read, so an armored
+/// profile and its providers decrypt with it.
+fn apply_age_secret_key(key: Option<String>) -> Result<(), ApiError> {
+    if let Some(key) = key {
+        ops::set_global_age_secret_key(Some(&key))
+            .map_err(|err| ApiError::invalid_field("ageSecretKey", err))?;
+    }
+    Ok(())
+}
+
 fn hours(hours: i64) -> Result<u32, ApiError> {
     u32::try_from(hours).map_err(|_| {
         ApiError::invalid_field(
@@ -188,6 +199,7 @@ impl Control {
         let _answering = self.engine.hold_first_loads();
         let mut host = params.host.unwrap_or_default();
         let host_credential = host.host_credential.take();
+        apply_age_secret_key(host.age_secret_key.take())?;
         let admission = PeerAdmission {
             host_ports: self.host_peer_ports(params.tailscale_inbound)?,
             keep_listener_settings,
@@ -299,6 +311,7 @@ impl Control {
             geox_url,
             options,
         } = params;
+        let host_age_key = host.age_secret_key.take();
         let request = UpdateRequest {
             host_credential: host.host_credential.take(),
             controller: controller_patch(host),
@@ -326,6 +339,7 @@ impl Control {
             },
             options: options.map(core_options),
         };
+        apply_age_secret_key(host_age_key)?;
         self.require_configured()?;
         self.commit_config_update(ticket, Origin::Host, request)
             .await
@@ -366,6 +380,7 @@ impl Control {
         &self,
         params: ConfigValidateParams,
     ) -> Result<ConfigValidateResult, ApiError> {
+        apply_age_secret_key(params.age_secret_key)?;
         let context = self.engine.load_context();
         let message = ops::validate_config(self.read_scope(), params.profile.path, context)
             .await
@@ -382,6 +397,7 @@ fn controller_patch(host: HostSettings) -> ControllerPatch {
         secret,
         external_controller_cors,
         host_credential: _,
+        age_secret_key: _,
     } = host;
     ControllerPatch {
         address: external_controller,

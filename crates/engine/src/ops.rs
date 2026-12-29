@@ -115,6 +115,12 @@ impl LoadContext {
     }
 }
 
+/// Sets or clears the host's global age secret key (fork patch). The key
+/// itself is never logged or saved; see `concord_config::crypt`.
+pub fn set_global_age_secret_key(key: Option<&str>) -> Result<(), String> {
+    concord_config::crypt::set_global_age_secret_key(key).map_err(|err| err.to_string())
+}
+
 /// Why applying the profile at `path` would refuse it, as far as loading goes; building the
 /// runtime can still refuse it.
 pub async fn validate_config(

@@ -2190,6 +2190,13 @@
             "null"
           ],
           "description": "The `user:password` the host's own requests carry to the mixed, HTTP and SOCKS\nlisteners over loopback. It passes `authentication`, names no `in-user`, and MITM\nnever takes those connections. Empty, or without a user or a password, clears it; a\nconfig apply keeps it."
+        },
+        "ageSecretKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The host's global age secret key (fork patch, as mihomo's\n`SetGlobalSecretKeys`): decrypts an armored profile and any\nprovider whose own `age-secret-key` is unset, so the key stays\nin the host app instead of the profile file. Empty clears it.\nHeld in memory only, never saved with the apply."
         }
       },
       "description": "The settings only a host gives a core it drives. In an apply or a patch, an absent one\nkeeps the value in force."
@@ -2289,6 +2296,13 @@
             "null"
           ],
           "description": "The `user:password` the host's own requests carry to the mixed, HTTP and SOCKS\nlisteners over loopback. It passes `authentication`, names no `in-user`, and MITM\nnever takes those connections. Empty, or without a user or a password, clears it; a\nconfig apply keeps it."
+        },
+        "ageSecretKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The host's global age secret key (fork patch, as mihomo's\n`SetGlobalSecretKeys`): decrypts an armored profile and any\nprovider whose own `age-secret-key` is unset, so the key stays\nin the host app instead of the profile file. Empty clears it.\nHeld in memory only, never saved with the apply."
         },
         "mitmTrustedCa": {
           "type": [
@@ -2517,6 +2531,13 @@
             "null"
           ],
           "description": "The `user:password` the host's own requests carry to the mixed, HTTP and SOCKS\nlisteners over loopback. It passes `authentication`, names no `in-user`, and MITM\nnever takes those connections. Empty, or without a user or a password, clears it; a\nconfig apply keeps it."
+        },
+        "ageSecretKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The host's global age secret key (fork patch, as mihomo's\n`SetGlobalSecretKeys`): decrypts an armored profile and any\nprovider whose own `age-secret-key` is unset, so the key stays\nin the host app instead of the profile file. Empty clears it.\nHeld in memory only, never saved with the apply."
         },
         "unifiedDelay": {
           "type": [
@@ -2859,6 +2880,13 @@
       "properties": {
         "profile": {
           "$ref": "#/$defs/ProfileRef"
+        },
+        "ageSecretKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "As `HostSettings.ageSecretKey`, so an armored profile can be\nvalidated before any apply has set the global key."
         }
       },
       "required": [

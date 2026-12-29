@@ -207,6 +207,13 @@ dto! {
         /// config apply keeps it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub host_credential: Option<String>,
+        /// The host's global age secret key (fork patch, as mihomo's
+        /// `SetGlobalSecretKeys`): decrypts an armored profile and any
+        /// provider whose own `age-secret-key` is unset, so the key stays
+        /// in the host app instead of the profile file. Empty clears it.
+        /// Held in memory only, never saved with the apply.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub age_secret_key: Option<String>,
     }
 
     /// One rule of the main list in force, in match order.
@@ -331,6 +338,10 @@ dto! {
 
     pub struct ConfigValidateParams {
         pub profile: ProfileRef,
+        /// As `HostSettings.ageSecretKey`, so an armored profile can be
+        /// validated before any apply has set the global key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub age_secret_key: Option<String>,
     }
 
     pub struct ConfigValidateResult {
