@@ -1,0 +1,67 @@
+name: Prelease
+
+# Rolling build of this fork for Debian 13 amd64.
+# Every push to main (own patches or an upstream sync merge) rebuilds
+# and replaces the same-named assets in the fixed "Prelease" release.
+# The upstream-watch baseline commit is ignored so it does not rebuild.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '.upstream-main-sha'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prerelease
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go (tsnet)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: prerelease-linux-amd64
+
+      - name: Build concord for x86_64-unknown-linux-gnu
+        run: cargo run --locked -p xtask -- dist --target x86_64-unknown-linux-gnu --out dist-out
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          ls -la dist-out
+          cp dist-out/concord concord-linux-amd64
+          chmod +x concord-linux-amd64
+          sha256sum concord-linux-amd64 > concord-linux-amd64.sha256
+          ./concord-linux-amd64 run --help >/dev/null 2>&1 || true
+          ls -la concord-linux-amd64*
+
+      - name: Publish to Prelease (replace same-named assets)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES="Rolling build of this fork for Debian 13 amd64.
+
+          - Commit: ${GITHUB_SHA}
+          - Built: $(date -u '+%Y-%m-%d %H:%M UTC')
+          - Target: x86_64-unknown-linux-gnu"
+          if gh release view prerelease >/dev/null 2>&1; then
+            gh release edit prerelease --title "Prelease" --notes "$NOTES" --prerelease
+          else
+            gh release create prerelease --title "Prelease" --notes "$NOTES" --prerelease
+          fi
+          gh release upload prerelease concord-linux-amd64 concord-linux-amd64.sha256 --clobber
