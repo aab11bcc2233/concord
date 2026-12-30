@@ -121,6 +121,27 @@ pub fn set_global_age_secret_key(key: Option<&str>) -> Result<(), String> {
     concord_config::crypt::set_global_age_secret_key(key).map_err(|err| err.to_string())
 }
 
+/// Generates an age key pair for the host UI (fork patch).
+pub fn generate_age_key_pair(post_quantum: bool) -> (String, String) {
+    concord_config::crypt::generate_key_pair(post_quantum)
+}
+
+/// Public keys for secret keys, either kind (fork patch).
+pub fn age_public_keys(secret_keys: &[String]) -> Result<Vec<String>, String> {
+    secret_keys
+        .iter()
+        .map(|key| concord_config::crypt::public_key(key).map_err(|err| err.to_string()))
+        .collect()
+}
+
+/// Whether every public key parses (fork patch).
+pub fn verify_age_public_keys(public_keys: &[String]) -> bool {
+    !public_keys.is_empty()
+        && public_keys
+            .iter()
+            .all(|key| concord_config::crypt::verify_public_key(key).is_ok())
+}
+
 /// Why applying the profile at `path` would refuse it, as far as loading goes; building the
 /// runtime can still refuse it.
 pub async fn validate_config(

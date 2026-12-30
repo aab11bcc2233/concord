@@ -149,6 +149,9 @@ macro_rules! with_methods {
             { kind: unary, fun: validate_filters, name: "validate.filters", exec: Concurrent, params: $crate::types::ValidateFiltersParams, result: $crate::types::IssueList, event: (), policy: None, cap: None }
             { kind: unary, fun: convert_encode_links, name: "convert.encodeLinks", exec: Concurrent, params: $crate::types::EncodeLinksParams, result: $crate::types::LinkList, event: (), policy: None, cap: None }
             { kind: unary, fun: convert_decode_links, name: "convert.decodeLinks", exec: Concurrent, params: $crate::types::DecodeLinksParams, result: $crate::types::DecodedLinks, event: (), policy: None, cap: None }
+            { kind: unary, fun: age_generate, name: "age.generate", exec: Concurrent, params: $crate::types::AgeGenerateParams, result: $crate::types::AgeKeyPair, event: (), policy: None, cap: None }
+            { kind: unary, fun: age_public_keys, name: "age.publicKeys", exec: Concurrent, params: $crate::types::AgePublicKeysParams, result: $crate::types::AgePublicKeys, event: (), policy: None, cap: None }
+            { kind: unary, fun: age_verify_public_keys, name: "age.verifyPublicKeys", exec: Concurrent, params: $crate::types::AgeVerifyPublicKeysParams, result: $crate::types::AgeVerifyResult, event: (), policy: None, cap: None }
 
             { kind: unary, fun: provider_list, name: "provider.list", exec: Concurrent, params: $crate::types::Empty, result: $crate::types::ProviderList, event: (), policy: None, cap: None }
             { kind: unary, fun: provider_get, name: "provider.get", exec: Concurrent, params: $crate::types::ProviderNameParams, result: $crate::types::ProviderInfo, event: (), policy: None, cap: None }

@@ -258,6 +258,39 @@
       }
     },
     {
+      "name": "age.generate",
+      "kind": "unary",
+      "exec": "concurrent",
+      "params": {
+        "$ref": "#/$defs/AgeGenerateParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AgeKeyPair"
+      }
+    },
+    {
+      "name": "age.publicKeys",
+      "kind": "unary",
+      "exec": "concurrent",
+      "params": {
+        "$ref": "#/$defs/AgePublicKeysParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AgePublicKeys"
+      }
+    },
+    {
+      "name": "age.verifyPublicKeys",
+      "kind": "unary",
+      "exec": "concurrent",
+      "params": {
+        "$ref": "#/$defs/AgeVerifyPublicKeysParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AgeVerifyResult"
+      }
+    },
+    {
       "name": "provider.list",
       "kind": "unary",
       "exec": "concurrent",
@@ -3493,6 +3526,86 @@
       },
       "required": [
         "results"
+      ]
+    },
+    "AgeGenerateParams": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "`x25519` or `mlkem768-x25519`."
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "AgeKeyPair": {
+      "type": "object",
+      "properties": {
+        "secretKey": {
+          "type": "string"
+        },
+        "publicKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "secretKey",
+        "publicKey"
+      ]
+    },
+    "AgePublicKeysParams": {
+      "type": "object",
+      "properties": {
+        "secretKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "secretKeys"
+      ]
+    },
+    "AgePublicKeys": {
+      "type": "object",
+      "properties": {
+        "publicKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "publicKeys"
+      ]
+    },
+    "AgeVerifyPublicKeysParams": {
+      "type": "object",
+      "properties": {
+        "publicKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "publicKeys"
+      ]
+    },
+    "AgeVerifyResult": {
+      "type": "object",
+      "properties": {
+        "valid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "valid"
       ]
     },
     "ProviderList": {

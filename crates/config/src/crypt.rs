@@ -27,6 +27,57 @@ fn identities(secret_keys: &[&str]) -> Result<Vec<Box<dyn Identity + Send + Sync
     Ok(out)
 }
 
+/// Generates a fresh age key pair (fork patch, for the host UI's key
+/// generation page): `post_quantum` picks ML-KEM768-X25519
+/// (`AGE-SECRET-KEY-PQ-1…` / `age1pq1…`), otherwise X25519
+/// (`AGE-SECRET-KEY-1…` / `age1…`). Returns (secret, public).
+pub fn generate_key_pair(post_quantum: bool) -> (String, String) {
+    use age::secrecy::ExposeSecret;
+    if post_quantum {
+        let identity = age::pq::Identity::generate();
+        (
+            identity.to_string().expose_secret().to_owned(),
+            identity.to_public().to_string(),
+        )
+    } else {
+        let identity = age::x25519::Identity::generate();
+        (
+            identity.to_string().expose_secret().to_owned(),
+            identity.to_public().to_string(),
+        )
+    }
+}
+
+/// The public key for a secret key, either kind (fork patch).
+pub fn public_key(secret_key: &str) -> Result<String> {
+    use std::str::FromStr;
+    let key = secret_key.trim();
+    if key.starts_with("AGE-SECRET-KEY-PQ-") {
+        age::pq::Identity::from_str(key)
+            .map(|identity| identity.to_public().to_string())
+            .map_err(|err| ConfigError::new(err.to_string()))
+    } else {
+        age::x25519::Identity::from_str(key)
+            .map(|identity| identity.to_public().to_string())
+            .map_err(|err| ConfigError::new(err.to_string()))
+    }
+}
+
+/// Whether a public key parses, either kind (fork patch).
+pub fn verify_public_key(public_key: &str) -> Result<()> {
+    use std::str::FromStr;
+    let key = public_key.trim();
+    if key.starts_with("age1pq1") {
+        age::pq::Recipient::from_str(key)
+            .map(|_| ())
+            .map_err(|err| ConfigError::new(err.to_string()))
+    } else {
+        age::x25519::Recipient::from_str(key)
+            .map(|_| ())
+            .map_err(|err| ConfigError::new(err.to_string()))
+    }
+}
+
 pub fn verify_secret_key(secret_key: &str) -> Result<()> {
     identities(&[secret_key]).map(|_| ())
 }
@@ -244,6 +295,33 @@ mod tests {
         let merged = format!("{armored}mitm:\n  enable: true\n");
         let plain = decrypt_config(merged.as_bytes(), &[secret.expose_secret()]).unwrap();
         assert_eq!(&*plain, b"mode: rule\nmitm:\n  enable: true\n");
+    }
+
+    #[test]
+    fn generated_key_pairs_round_trip_both_kinds() {
+        for post_quantum in [false, true] {
+            let (secret, public) = generate_key_pair(post_quantum);
+            verify_secret_key(&secret).unwrap();
+            verify_public_key(&public).unwrap();
+            assert_eq!(public_key(&secret).unwrap(), public);
+            use std::str::FromStr;
+            let armored = if post_quantum {
+                age::encrypt_and_armor(
+                    &age::pq::Recipient::from_str(&public).unwrap(),
+                    b"proxies: []\n",
+                )
+            } else {
+                age::encrypt_and_armor(
+                    &age::x25519::Recipient::from_str(&public).unwrap(),
+                    b"proxies: []\n",
+                )
+            }
+            .unwrap();
+            let plain = decrypt_config(armored.as_bytes(), &[&secret]).unwrap();
+            assert_eq!(&*plain, b"proxies: []\n");
+        }
+        assert!(public_key("AGE-SECRET-KEY-1invalid").is_err());
+        assert!(verify_public_key("age1invalid").is_err());
     }
 
     #[test]

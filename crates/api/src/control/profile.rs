@@ -57,6 +57,46 @@ impl Control {
         })
     }
 
+    pub(super) async fn age_generate(
+        &self,
+        params: AgeGenerateParams,
+    ) -> Result<AgeKeyPair, ApiError> {
+        let post_quantum = match params.kind.as_str() {
+            "x25519" => false,
+            "mlkem768-x25519" => true,
+            other => {
+                return Err(ApiError::invalid_field(
+                    "kind",
+                    format!("unknown age key kind: {other}"),
+                ));
+            }
+        };
+        let (secret_key, public_key) = ops::generate_age_key_pair(post_quantum);
+        Ok(AgeKeyPair {
+            secret_key,
+            public_key,
+        })
+    }
+
+    pub(super) async fn age_public_keys(
+        &self,
+        params: AgePublicKeysParams,
+    ) -> Result<AgePublicKeys, ApiError> {
+        Ok(AgePublicKeys {
+            public_keys: ops::age_public_keys(&params.secret_keys)
+                .map_err(|err| ApiError::invalid_field("secretKeys", err))?,
+        })
+    }
+
+    pub(super) async fn age_verify_public_keys(
+        &self,
+        params: AgeVerifyPublicKeysParams,
+    ) -> Result<AgeVerifyResult, ApiError> {
+        Ok(AgeVerifyResult {
+            valid: ops::verify_age_public_keys(&params.public_keys),
+        })
+    }
+
     pub(super) async fn convert_decode_links(
         &self,
         params: DecodeLinksParams,

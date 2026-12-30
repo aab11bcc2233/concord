@@ -166,6 +166,32 @@ dto! {
         pub links: Vec<String>,
     }
 
+    pub struct AgeGenerateParams {
+        /// `x25519` or `mlkem768-x25519`.
+        pub kind: String,
+    }
+
+    pub struct AgeKeyPair {
+        pub secret_key: String,
+        pub public_key: String,
+    }
+
+    pub struct AgePublicKeysParams {
+        pub secret_keys: Vec<String>,
+    }
+
+    pub struct AgePublicKeys {
+        pub public_keys: Vec<String>,
+    }
+
+    pub struct AgeVerifyPublicKeysParams {
+        pub public_keys: Vec<String>,
+    }
+
+    pub struct AgeVerifyResult {
+        pub valid: bool,
+    }
+
     pub struct DecodeLinksParams {
         pub lines: Vec<String>,
     }
