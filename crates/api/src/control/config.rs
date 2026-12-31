@@ -33,7 +33,7 @@ fn credentials(lines: Vec<String>) -> Result<Vec<Credential>, ApiError> {
 fn apply_age_secret_key(key: Option<String>) -> Result<(), ApiError> {
     if let Some(key) = key {
         ops::set_global_age_secret_key(Some(&key))
-            .map_err(|err| ApiError::invalid_field("ageSecretKey", err))?;
+            .map_err(|err| ApiError::invalid_field("ageSecretKey", err.to_string()))?;
     }
     Ok(())
 }

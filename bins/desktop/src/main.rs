@@ -15,8 +15,7 @@ use std::time::Duration;
 use concord_api::{Control, ControlOptions, EventBus, LogBridge};
 use concord_engine::{Engine, EngineConfig};
 use concord_ipc::{FramedChannel, Token};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use concord_platform::runs_as_root as is_privileged;
+use concord_platform::is_privileged;
 use concord_rpc::Server;
 use tokio::runtime::Builder;
 use tokio_util::sync::CancellationToken;
@@ -190,16 +189,6 @@ fn read_token(stdin: impl BufRead) -> Result<Token, &'static str> {
         return Err("missing");
     }
     Token::parse(line.trim_end_matches(['\r', '\n'])).map_err(|_| "malformed")
-}
-
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-fn is_privileged() -> bool {
-    false
-}
-
-#[cfg(windows)]
-fn is_privileged() -> bool {
-    concord_platform::HomeDir::process_is_elevated()
 }
 
 #[cfg(unix)]

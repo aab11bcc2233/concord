@@ -120,8 +120,8 @@ impl LoadContext {
 
 /// Sets or clears the host's global age secret key (fork patch). The key
 /// itself is never logged or saved; see `concord_config::crypt`.
-pub fn set_global_age_secret_key(key: Option<&str>) -> Result<(), String> {
-    concord_config::crypt::set_global_age_secret_key(key).map_err(|err| err.to_string())
+pub fn set_global_age_secret_key(key: Option<&str>) -> concord_config::Result<()> {
+    concord_config::crypt::set_global_age_secret_key(key)
 }
 
 /// Generates an age key pair for the host UI (fork patch).
@@ -130,10 +130,10 @@ pub fn generate_age_key_pair(post_quantum: bool) -> (String, String) {
 }
 
 /// Public keys for secret keys, either kind (fork patch).
-pub fn age_public_keys(secret_keys: &[String]) -> Result<Vec<String>, String> {
+pub fn age_public_keys(secret_keys: &[String]) -> concord_config::Result<Vec<String>> {
     secret_keys
         .iter()
-        .map(|key| concord_config::crypt::public_key(key).map_err(|err| err.to_string()))
+        .map(|key| concord_config::crypt::public_key(key))
         .collect()
 }
 

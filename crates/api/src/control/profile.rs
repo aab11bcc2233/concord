@@ -84,7 +84,7 @@ impl Control {
     ) -> Result<AgePublicKeys, ApiError> {
         Ok(AgePublicKeys {
             public_keys: ops::age_public_keys(&params.secret_keys)
-                .map_err(|err| ApiError::invalid_field("secretKeys", err))?,
+                .map_err(|err| ApiError::invalid_field("secretKeys", err.to_string()))?,
         })
     }
 
