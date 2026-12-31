@@ -111,7 +111,14 @@ impl Tables {
     }
 
     pub fn lan_prefixes(&self) -> Vec<(IpAddr, u8)> {
-        self.lan.clone()
+        #[cfg(unix)]
+        {
+            self.lan.clone()
+        }
+        #[cfg(not(unix))]
+        {
+            Vec::new()
+        }
     }
 
     pub fn local_prefixes(&self) -> Vec<(IpAddr, u8)> {
