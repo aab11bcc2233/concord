@@ -65,3 +65,19 @@ jobs:
             gh release create prerelease --title "Prelease" --notes "$NOTES" --prerelease
           fi
           gh release upload prerelease concord-linux-amd64 concord-linux-amd64.sha256 --clobber
+
+      - name: Notify Telegram
+        if: success()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          SIZE=$(du -h concord-linux-amd64 | cut -f1)
+          TEXT="✅ Concord Prelease 编译成功
+          Commit: ${GITHUB_SHA::7}
+          大小: ${SIZE}
+          https://github.com/${GITHUB_REPOSITORY}/releases/tag/prerelease"
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${TEXT}" >/dev/null
