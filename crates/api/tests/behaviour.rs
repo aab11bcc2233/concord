@@ -495,6 +495,7 @@ async fn a_profile_with_a_wrongly_typed_key_is_rejected_when_it_is_read() {
         .unwrap();
         rig.control.config_validate(ConfigValidateParams {
             profile: rig.profile("update.yaml"),
+            age_secret_key: None,
         })
     };
 
@@ -3240,6 +3241,7 @@ async fn a_profile_is_validated_without_applying() {
         .control
         .config_validate(ConfigValidateParams {
             profile: rig.profile("p.yaml"),
+            age_secret_key: None,
         })
         .await
         .unwrap();
@@ -3249,6 +3251,7 @@ async fn a_profile_is_validated_without_applying() {
         .control
         .config_validate(ConfigValidateParams {
             profile: rig.profile("config.yaml"),
+            age_secret_key: None,
         })
         .await
         .unwrap();

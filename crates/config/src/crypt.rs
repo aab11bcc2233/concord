@@ -31,6 +31,7 @@ fn identities(secret_keys: &[&str]) -> Result<Vec<Box<dyn Identity + Send + Sync
 /// generation page): `post_quantum` picks ML-KEM768-X25519
 /// (`AGE-SECRET-KEY-PQ-1…` / `age1pq1…`), otherwise X25519
 /// (`AGE-SECRET-KEY-1…` / `age1…`). Returns (secret, public).
+#[allow(deprecated, reason = "X25519 key generation is a supported feature")]
 pub fn generate_key_pair(post_quantum: bool) -> (String, String) {
     use age::secrecy::ExposeSecret;
     if post_quantum {
@@ -49,6 +50,7 @@ pub fn generate_key_pair(post_quantum: bool) -> (String, String) {
 }
 
 /// The public key for a secret key, either kind (fork patch).
+#[allow(deprecated, reason = "X25519 keys are a supported feature")]
 pub fn public_key(secret_key: &str) -> Result<String> {
     use std::str::FromStr;
     let key = secret_key.trim();
@@ -64,6 +66,7 @@ pub fn public_key(secret_key: &str) -> Result<String> {
 }
 
 /// Whether a public key parses, either kind (fork patch).
+#[allow(deprecated, reason = "X25519 recipients are a supported feature")]
 pub fn verify_public_key(public_key: &str) -> Result<()> {
     use std::str::FromStr;
     let key = public_key.trim();
@@ -103,9 +106,7 @@ pub fn set_global_age_secret_key(key: Option<&str>) -> Result<()> {
     if let Some(key) = key {
         verify_secret_key(key)?;
     }
-    let mut slot = GLOBAL_AGE_SECRET_KEY
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut slot = concord_common::sync::write(&GLOBAL_AGE_SECRET_KEY);
     *slot = key.map(str::to_owned);
     match key {
         Some(key) => tracing::info!(
@@ -118,10 +119,7 @@ pub fn set_global_age_secret_key(key: Option<&str>) -> Result<()> {
 }
 
 fn global_age_secret_key() -> Option<String> {
-    GLOBAL_AGE_SECRET_KEY
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone()
+    concord_common::sync::read(&GLOBAL_AGE_SECRET_KEY).clone()
 }
 
 pub fn decrypt_bytes_bounded<'a>(
@@ -169,12 +167,12 @@ pub fn decrypt_bytes_bounded<'a>(
     {
         Some(end) => {
             let split = end + ARMOR_END.len();
-            let rest = &data[split..];
+            let rest = data.get(split..).unwrap_or(&[]);
             let rest = rest.strip_prefix(b"\r\n").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
             if rest.iter().all(|byte| byte.is_ascii_whitespace()) {
                 (data, &[][..])
             } else {
-                (&data[..split], rest)
+                (data.get(..split).unwrap_or(data), rest)
             }
         }
         None => (data, &[][..]),
