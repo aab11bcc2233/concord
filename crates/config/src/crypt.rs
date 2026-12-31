@@ -168,7 +168,10 @@ pub fn decrypt_bytes_bounded<'a>(
         Some(end) => {
             let split = end + ARMOR_END.len();
             let rest = data.get(split..).unwrap_or(&[]);
-            let rest = rest.strip_prefix(b"\r\n").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest);
+            let rest = rest
+                .strip_prefix(b"\r\n")
+                .or_else(|| rest.strip_prefix(b"\n"))
+                .unwrap_or(rest);
             if rest.iter().all(|byte| byte.is_ascii_whitespace()) {
                 (data, &[][..])
             } else {

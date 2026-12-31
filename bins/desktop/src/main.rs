@@ -15,7 +15,7 @@ use std::time::Duration;
 use concord_api::{Control, ControlOptions, EventBus, LogBridge};
 use concord_engine::{Engine, EngineConfig};
 use concord_ipc::{FramedChannel, Token};
-#[cfg(unix)]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use concord_platform::runs_as_root as is_privileged;
 use concord_rpc::Server;
 use tokio::runtime::Builder;
@@ -192,6 +192,11 @@ fn read_token(stdin: impl BufRead) -> Result<Token, &'static str> {
     Token::parse(line.trim_end_matches(['\r', '\n'])).map_err(|_| "malformed")
 }
 
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+fn is_privileged() -> bool {
+    false
+}
+
 #[cfg(windows)]
 fn is_privileged() -> bool {
     concord_platform::HomeDir::process_is_elevated()
@@ -269,6 +274,7 @@ mod tests {
             standalone
                 .config_validate(ConfigValidateParams {
                     profile: profile.clone(),
+                    age_secret_key: None,
                 })
                 .await
                 .unwrap()
@@ -277,7 +283,10 @@ mod tests {
         );
 
         let refused = !embedded
-            .config_validate(ConfigValidateParams { profile })
+            .config_validate(ConfigValidateParams {
+                profile,
+                age_secret_key: None,
+            })
             .await
             .unwrap()
             .issues

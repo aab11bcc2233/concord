@@ -89,7 +89,10 @@ async fn elevated_uninit_embedded_control_fails_closed_while_standalone_reads_ou
     );
     assert!(
         standalone
-            .config_validate(ConfigValidateParams { profile: pref, age_secret_key: None })
+            .config_validate(ConfigValidateParams {
+                profile: pref,
+                age_secret_key: None
+            })
             .await
             .unwrap()
             .issues
@@ -188,7 +191,10 @@ async fn elevated_windows_standalone_init_uses_unprivileged_home_while_embedded_
     );
     assert!(
         !embedded
-            .config_validate(ConfigValidateParams { profile: hard_ref, age_secret_key: None })
+            .config_validate(ConfigValidateParams {
+                profile: hard_ref,
+                age_secret_key: None
+            })
             .await
             .unwrap()
             .issues
@@ -296,7 +302,10 @@ async fn elevated_control_rpcs_reject_outside_home_hard_links_and_symlink_parent
     // External path, hard link, and symlink parent are rejected across all read RPCs.
     for bad in [&ext_yaml, &hard_yaml, &link_yaml] {
         let issues = control
-            .config_validate(ConfigValidateParams { profile: pref(bad), age_secret_key: None })
+            .config_validate(ConfigValidateParams {
+                profile: pref(bad),
+                age_secret_key: None,
+            })
             .await
             .unwrap()
             .issues;
