@@ -110,7 +110,6 @@ impl Tables {
         self.local.contains(&ip)
     }
 
-    #[cfg(unix)]
     pub fn lan_prefixes(&self) -> Vec<(IpAddr, u8)> {
         self.lan.clone()
     }
