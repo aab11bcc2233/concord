@@ -290,13 +290,15 @@ pub(crate) struct Region {
 pub(crate) struct RelayNode {
     pub(crate) name: String,
     pub(crate) host: String,
-    /// The name to verify, or `sha256-raw:` and the certificate's digest.
+    /// The name to verify, or `sha256-raw:` and the certificate's digest. Empty stands for `host`.
     pub(crate) cert_name: String,
     pub(crate) v4: Option<Ipv4Addr>,
     pub(crate) v6: Option<Ipv6Addr>,
     pub(crate) stun_port: Option<u16>,
     pub(crate) stun_only: bool,
     pub(crate) port: u16,
+    /// Any certificate will do, unless `cert_name` asks for another than the host's own.
+    pub(crate) insecure: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

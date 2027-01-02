@@ -577,6 +577,7 @@ mod tests {
             stun_port: Some(STUN_PORT),
             stun_only: false,
             port: 443,
+            insecure: false,
         }
     }
 

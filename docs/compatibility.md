@@ -704,7 +704,13 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   carriers) so the node never loops through itself. It does not carry the node's UDP: STUN, direct connections to peers
   and port mapping leave from the device as they do without a `dialer-proxy`, and the proxy needs no UDP support. STUN
   servers and peers therefore see the device's public address, and on a network that blocks direct UDP peers are reached
-  through DERP, even when the proxy could carry UDP. Known limits: a
+  through DERP, even when the proxy could carry UDP. A DERP server of the
+  tailnet's own is checked as Tailscale's client checks it: by `CertName`, or without one by the domain in `HostName`.
+  Where `HostName` is an IP address and there is no `CertName`, the certificate has to come from a trusted authority but
+  may name anyone, so whoever holds such a certificate and controls the way there can stand in for the server: it sees
+  which nodes connect and can cut them off, but not read what they send each other. A `CertName` closes that.
+  `InsecureForTests` drops the check for the one server that has it. A certificate pinned with `sha256-raw:` is accepted
+  after it expired and for another name, where Tailscale's client refuses it. Known limits: a
   proxy whose `server` is a domain outside the tailnet that resolves into an accepted subnet route still dials from a
   local socket, for TCP and UDP alike, and UDP through `DIRECT` as another proxy's `dialer-proxy` is sent from the
   device; in both cases, route the target to `TAILSCALE` with a rule or set `dialer-proxy: TAILSCALE` on the node. A WireGuard outbound whose peers
@@ -974,7 +980,9 @@ one rewrite; a batch of header edits is one rewrite per header. `reject_video` a
 body, `response.json.jq_file` names a jq file fetched as a script is, and a mock whose file is base64 is decoded when
 the rules are built. In Loon's old syntax a script's URL regex ignores case, as Loon's does, and
 `argument=[{a},{b}]` hands the script its arguments as a JSON object. A JSON key path that starts with `$.`, which
-authors write though Loon does not document it, starts at the body's root.
+authors write though Loon does not document it, starts at the body's root. The value of `json.add` and
+`json.replace` in the `if … then` form may be a JSON object such as `{}`, which Loon documents only in its old syntax;
+a `${name}` inside one stays text.
 A Quantumult X snippet reads with or without its `[rewrite_local]`, `[filter_local]`, `[task_local]` and `[mitm]`
 headers. Every rewrite type of its sample.conf is read; `request-header` and `response-header` rewrite the whole head
 and `echo-response` sends a file the host fetches, with the type and headers written before it. A filter's

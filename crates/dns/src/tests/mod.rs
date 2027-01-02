@@ -2,6 +2,7 @@ mod alloc;
 mod deadline;
 mod hardening;
 mod mesh;
+mod query_log;
 pub(super) mod scripts;
 mod shared_dial;
 pub(super) mod support;

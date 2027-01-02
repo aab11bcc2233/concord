@@ -73,7 +73,11 @@ pub(super) fn read(
             Some(token @ (Token::Template(_) | Token::Raw(_))) => {
                 Value::String(scope.string(&token)?)
             }
-            _ => return Err(unreadable("a script argument is a string or an object")),
+            _ => {
+                return Err(unreadable(
+                    "a script argument is a string or an object of ${name}s",
+                ));
+            }
         });
     }
     cursor.expect(")")?;

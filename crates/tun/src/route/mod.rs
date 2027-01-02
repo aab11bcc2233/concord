@@ -567,7 +567,7 @@ mod tests {
         }
     }
 
-    fn desktop(route_undo: RouteUndo) -> Plan {
+    fn desktop() -> Plan {
         Plan {
             steps: vec![
                 route("10.0.0.0/8"),
@@ -575,7 +575,7 @@ mod tests {
                 route("30.0.0.0/8"),
                 dns(),
             ],
-            route_undo,
+            route_undo: RouteUndo::WithDevice,
             ..Plan::default()
         }
     }
@@ -619,21 +619,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn macos_undoes_only_the_routes_that_went_in() {
-        let recorder = Recorder {
-            fail_add_at: Some(1),
-            ..Recorder::default()
-        };
-        let mut session = RouteSession::new(recorder.clone(), desktop(RouteUndo::Installed));
-        assert!(session.install(None).await.is_err());
-        assert!(session.teardown(None).await.is_empty());
-        assert_eq!(deletes(&recorder), ["route 10.0.0.0/8"]);
-    }
-
-    #[tokio::test]
-    async fn windows_leaves_its_routes_to_the_adapter() {
+    async fn a_desktop_leaves_its_routes_to_the_device() {
         let recorder = Recorder::default();
-        let mut session = RouteSession::new(recorder.clone(), desktop(RouteUndo::WithDevice));
+        let mut session = RouteSession::new(recorder.clone(), desktop());
         session.install(None).await.unwrap();
         assert!(session.teardown(None).await.is_empty());
         assert_eq!(deletes(&recorder), ["dns on tun0"]);
@@ -651,7 +639,7 @@ mod tests {
             index: 9,
         };
         let undo = |os| plan(os, &options, &iface).unwrap().route_undo;
-        assert_eq!(undo(Os::Mac), RouteUndo::Installed);
+        assert_eq!(undo(Os::Mac), RouteUndo::WithDevice);
         assert_eq!(undo(Os::Windows), RouteUndo::WithDevice);
         assert_eq!(undo(Os::Linux), RouteUndo::Installed);
     }

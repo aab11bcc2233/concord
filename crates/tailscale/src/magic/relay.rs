@@ -339,7 +339,10 @@ async fn secure(
     stream: BoxStream,
     node: &RelayNode,
 ) -> io::Result<BoxStream> {
-    let mut options = TlsOptions::default();
+    let mut options = TlsOptions {
+        skip_cert_verify: node.insecure,
+        ..TlsOptions::default()
+    };
     if let Some(pin) = node.cert_name.strip_prefix("sha256-raw:") {
         // An empty pin would leave the connector nothing to compare.
         if pin.is_empty() {
@@ -349,6 +352,9 @@ async fn secure(
             ));
         }
         options.fingerprint = Some(pin.to_owned());
+    } else if node.cert_name.is_empty() {
+        // Go has no name to check where it sent none.
+        options.any_cert_name = node.host.parse::<IpAddr>().is_ok();
     } else if node.cert_name != node.host {
         options.name_cert_verify = Some(node.cert_name.clone());
     }
@@ -568,6 +574,8 @@ mod tests {
     use super::*;
     use crate::testing::{FakeRelay, TestEnv};
 
+    mod certs;
+
     const REGION: RegionId = 7;
 
     struct Client {
@@ -632,6 +640,7 @@ mod tests {
             stun_port: None,
             stun_only: false,
             port,
+            insecure: false,
         }
     }
 

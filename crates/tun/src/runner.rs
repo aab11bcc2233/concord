@@ -323,7 +323,7 @@ impl Generation {
             }
         }
         drop(std::mem::take(&mut self.keeper));
-        // A route that could not be deleted leads to the device until it closes.
+        // A route left in place leads to the device until it closes.
         if let Some(exclusion) = self.exclusion.take() {
             exclusion.release();
         }

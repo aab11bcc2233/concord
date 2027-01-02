@@ -440,6 +440,7 @@ impl Action<'_> {
                 _ => Err(unreadable(format!("unexpected {word}"))),
             },
             Token::Var(name) => self.scope.argument(name),
+            Token::Json(value) => Ok(value.clone()),
             other => self.scope.string(other).map(Value::String),
         }
     }
