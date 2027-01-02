@@ -266,7 +266,7 @@ impl EngineFixture {
             true,
             0,
         ));
-        let reg = table.register(record.clone(), 0);
+        let reg = table.register(record.clone());
         (record, reg)
     }
 

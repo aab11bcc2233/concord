@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
 use concord_common::HttpFacts;
-use concord_common::intercept::{Reject, Route, RuleLabel, UpstreamRequest};
+use concord_common::intercept::{MatchedRule, Reject, Route, UpstreamRequest};
 use concord_config::builtin::Reject as RejectPolicy;
 use http::header::{
     CONTENT_LENGTH, CONTENT_TYPE, HOST, LOCATION, TRAILER, TRANSFER_ENCODING, UPGRADE, USER_AGENT,
@@ -19,6 +19,7 @@ use hyper_util::rt::TokioIo;
 use rand::Rng;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
+use crate::activity::ActivityGuard;
 use crate::body::{
     Body, DataHook, EndHook, ExchangeBody, Tap, empty, file_body, from_incoming, full,
 };
@@ -30,7 +31,7 @@ use crate::headers::{
 };
 use crate::heads::Heads;
 use crate::rules::{LocalBody, RequestScan, Rules, UrlAction, tiny_gif};
-use crate::session::{ActivityGuard, Routed, Session};
+use crate::session::{Routed, Session};
 use crate::target::{TargetUrl, default_port};
 
 pub(crate) const RULE_URL_REWRITE: &str = "URL-REWRITE";
@@ -366,8 +367,8 @@ impl Session {
             AnsweredBy::MapLocal => "MAP-LOCAL",
             AnsweredBy::Script => "SCRIPT",
         })];
-        let rule = RuleLabel {
-            name: rule.into(),
+        let rule = MatchedRule {
+            type_name: rule.into(),
             payload: payload.into(),
             index: None,
         };
@@ -428,7 +429,7 @@ impl Session {
             Some(rule) => tracing::info!(
                 "[MITM] {exit} {} (match {}/{})",
                 url.raw,
-                rule.name,
+                rule.type_name,
                 rule.payload
             ),
             None => tracing::info!("[MITM] {exit} {}", url.raw),

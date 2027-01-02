@@ -935,6 +935,7 @@ impl ScriptRuntime for BatchRuntime {
         &self,
         sources: &[(&str, &[u8])],
         memory_limit: usize,
+        _left: Option<u64>,
     ) -> Vec<Result<Arc<dyn ScriptProgram>, crate::script::CompileError>> {
         lock(&self.batches).push(sources.len());
         sources

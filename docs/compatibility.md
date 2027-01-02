@@ -590,7 +590,7 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   `v1.9.0-alpha.1` serves it, `limit-fallback-upload` and `-download` included, and its `dest` is dialed through the
   rules, or the `proxy` it names; the limits refill continuously where mihomo refills in quanta; a value of 2^63 or more in a limit, which Go
   turns negative, gets the listener ignored with a warning, as does a negative `max-time-difference`, under which mihomo
-  lets no client in. A client holding the key is also let in with some ClientHellos mihomo turns to `dest`: a second or
+  lets no client in, and a `dest` without a port, with which mihomo closes every connection. A client holding the key is also let in with some ClientHellos mihomo turns to `dest`: a second or
   empty `server_name` entry or a name ending in a dot, bytes past the `supported_versions` list or an odd byte in it, an
   odd-length cipher suite list, or a malformed extension REALITY does not read; and where `server-names` allows an empty
   name and the hello names no host, the answer carries no `server_name` extension. Over v2, session tickets a TLS 1.3

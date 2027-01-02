@@ -191,18 +191,13 @@ impl<'e> Cx<'e> {
         let mut found = false;
         cond.walk(&mut |cond| {
             found |= match cond {
-                Cond::Domain(_)
-                | Cond::DomainSuffix(_)
-                | Cond::DomainKeyword(_)
-                | Cond::DomainWildcard(_)
-                | Cond::DomainRegex(_)
-                | Cond::GeoSite(_) => true,
+                Cond::GeoSite(_) => true,
                 Cond::RuleSet(name) => self
                     .env
                     .rule_sets
                     .get(name)
                     .is_some_and(|set| set.declared() != Some(Behavior::IpCidr)),
-                _ => false,
+                _ => cond.is_domain(),
             }
         });
         found

@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use async_trait::async_trait;
 use concord_common::intercept::{
-    ConnTag, DialFailure, InterceptFlow, Route, RuleLabel, UpstreamDialer, UpstreamRequest,
+    ConnTag, DialFailure, InterceptFlow, MatchedRule, Route, UpstreamDialer, UpstreamRequest,
 };
 use concord_mitm::{Mitm, MitmEnv, RawConfig, UtcClock};
 use concord_platform::HomeDir;
@@ -62,7 +62,7 @@ impl UpstreamDialer for NoDial {
         &self,
         _: &InterceptFlow,
         _: &[Arc<str>],
-        _: Option<&RuleLabel>,
+        _: Option<&MatchedRule>,
     ) -> Option<Arc<ConnTag>> {
         None
     }

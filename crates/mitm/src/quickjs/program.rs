@@ -11,9 +11,9 @@ use concord_platform::HomeDir;
 use sha2::{Digest, Sha256};
 
 use super::bytecode::compile_script;
+use crate::activity::{Activity, ActivityGuard, idle_watch};
 use crate::rules::ScriptSource;
 use crate::script::ScriptError;
-use crate::session::{Activity, ActivityGuard, idle_watch};
 
 /// How long after a script's last run what was read of its file stays in memory.
 const BYTECODE_IDLE: Duration = Duration::from_secs(30);

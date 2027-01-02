@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use concord_common::intercept::{
-    ConnTag, DialFailure, FlowName, InterceptFlow, Offer, Route, RouteDecision, RoutePlan,
-    RuleLabel, Upstream, UpstreamDialer, UpstreamRequest,
+    ConnTag, DialFailure, FlowName, InterceptFlow, MatchedRule, Offer, Route, RouteDecision,
+    RoutePlan, Upstream, UpstreamDialer, UpstreamRequest,
 };
 use concord_common::{Address, ConnTiming, FlowMeta, InboundInfo, InboundKind, Network, Tasks};
 use concord_mitm::{Mitm, MitmEnv, PrepareTarget, RawConfig, UtcClock};
@@ -137,7 +137,7 @@ impl UpstreamDialer for Origin {
         &self,
         _: &InterceptFlow,
         _: &[Arc<str>],
-        _: Option<&RuleLabel>,
+        _: Option<&MatchedRule>,
     ) -> Option<Arc<ConnTag>> {
         None
     }

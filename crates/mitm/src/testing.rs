@@ -8,8 +8,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use concord_common::intercept::{
-    ConnInterceptor, ConnTag, DialFailure, HeldConn, InterceptFlow, Offer, Reject, Route,
-    RouteDecision, RoutePlan, RuleLabel, Upstream, UpstreamDialer, UpstreamRequest,
+    ConnInterceptor, ConnTag, DialFailure, HeldConn, InterceptFlow, MatchedRule, Offer, Reject,
+    Route, RouteDecision, RoutePlan, Upstream, UpstreamDialer, UpstreamRequest,
 };
 use concord_common::pressure::MemoryPressure;
 use concord_common::sync::lock;
@@ -263,8 +263,8 @@ impl UpstreamDialer for TestDialer {
                 .cloned()
         });
         if let Some((needle, name, target)) = by_url {
-            let rule = Some(RuleLabel {
-                name: Arc::from("URLRegex"),
+            let rule = Some(MatchedRule {
+                type_name: Arc::from("URLRegex"),
                 payload: Arc::from(needle.as_str()),
                 index: None,
             });
@@ -286,8 +286,8 @@ impl UpstreamDialer for TestDialer {
         let pending = !lock(&self.url_routes).is_empty() && url.is_none();
         if lock(&self.rejected).contains(&host) {
             lock(&self.flows).push((request.flow.clone(), request.hold));
-            let rule = Some(RuleLabel {
-                name: Arc::from("DOMAIN"),
+            let rule = Some(MatchedRule {
+                type_name: Arc::from("DOMAIN"),
                 payload: Arc::from(host.as_str()),
                 index: None,
             });
@@ -321,7 +321,7 @@ impl UpstreamDialer for TestDialer {
         &self,
         flow: &InterceptFlow,
         chain: &[Arc<str>],
-        rule: Option<&RuleLabel>,
+        rule: Option<&MatchedRule>,
     ) -> Option<Arc<ConnTag>> {
         let seq = self.next.fetch_add(1, Ordering::SeqCst);
         let id = format!("closed-{seq}");
@@ -330,7 +330,8 @@ impl UpstreamDialer for TestDialer {
             chain.iter().map(ToString::to_string).collect(),
         ));
         lock(&self.closed_ids).push(id.clone());
-        lock(&self.closed_rules).push(rule.map(|rule| format!("{},{}", rule.name, rule.payload)));
+        lock(&self.closed_rules)
+            .push(rule.map(|rule| format!("{},{}", rule.type_name, rule.payload)));
         Some(test_conn(id, seq))
     }
 }

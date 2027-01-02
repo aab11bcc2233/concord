@@ -15,12 +15,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::Rules;
 use super::resource::AppliedFiles;
+use crate::activity::{Activity, ActivityGuard, idle_watch};
 use crate::config::recompile_rules;
 use crate::engine::Core;
 use crate::limits::Pressure;
 use crate::regexes::Regexes;
 use crate::script::{Script, Scripts};
-use crate::session::{Activity, ActivityGuard, idle_watch};
 
 /// How long rules that nothing uses stay in memory, from the apply that compiled them on.
 const RULES_IDLE: Duration = Duration::from_secs(60);

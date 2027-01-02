@@ -23,11 +23,7 @@ enum Class {
 
 fn class_of(def: &RuleDef) -> Class {
     match &def.cond {
-        Cond::Domain(_)
-        | Cond::DomainSuffix(_)
-        | Cond::DomainKeyword(_)
-        | Cond::DomainWildcard(_)
-        | Cond::DomainRegex(_) => Class::Domain(def.extended),
+        cond if cond.is_domain() => Class::Domain(def.extended),
         Cond::IpCidr(_) | Cond::IpCidr6(_) | Cond::SrcIpCidr(_) => {
             let src = def.src || matches!(def.cond, Cond::SrcIpCidr(_));
             Class::Ip {

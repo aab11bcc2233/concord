@@ -4698,7 +4698,7 @@
           "items": {
             "$ref": "#/$defs/ConnectionCounter"
           },
-          "description": "Totals since each connection opened. Every id in `closed` has an\nentry here with its final totals, whether or not the subscription\nasked for `counters`; the others are only sent when it did, for the\nconnections whose traffic moved."
+          "description": "Totals since each connection opened. Every id in `closed` has an\nentry here with its final totals, whether or not the subscription\nasked for `counters`; the others are only sent when it did, for the\nconnections whose traffic moved and, with `countersOnly`, for each\nnewly opened one."
         },
         "ended": {
           "type": "array",
@@ -4708,7 +4708,7 @@
           "description": "Every id in `closed` has an entry here with why it ended, unless the\nsubscription asked for `countersOnly`."
         }
       },
-      "description": "An `opened` entry that a client already has is a repeat and replaces it.\nA connection that opened and closed between two batches is in both lists,\nso apply `opened` first, then `counters` and `ended`, then `closed`."
+      "description": "An `opened` entry that a client already has is a repeat and replaces it.\nA connection that opened and closed between two batches is in both lists,\nso apply `opened` first, then `counters` and `ended`, then `closed`. With `countersOnly`\nit is in `counters` and `closed` alone."
     },
     "ConnectionEnd": {
       "type": "object",

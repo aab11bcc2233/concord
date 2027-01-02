@@ -1,15 +1,13 @@
 use concord_engine::mitm_types::{
-    ArgumentDef, ArgumentKind, DomainEntry, FailureReason, FetchFailure, IgnoredView, InlineRule,
-    ListEdit, ModuleProblem, ModuleRule, ModuleStatus, ModuleView, NetworkDef, Policy,
-    ProviderKind, RefusedRule, ResourceDef, ResourceState, ResourceStatus, RuleSetDef,
+    DomainEntry, FailureReason, FetchFailure, ListEdit, ModuleProblem, ModuleRule, ModuleStatus,
+    ModuleView, NetworkDef, Policy, RefusedRule, ResourceState, ResourceStatus, RuleSetDef,
     RuleSetSource, RuleView,
 };
 use concord_proto::types::{
-    MitmArgumentKind, MitmDomainEntry, MitmFetchFailure, MitmFetchFailureReason, MitmListEdit,
-    MitmModuleArgument, MitmModuleIgnored, MitmModuleInlineRule, MitmModuleNetwork,
-    MitmModulePolicy, MitmModuleProblem, MitmModuleResource, MitmModuleResourceStatus,
-    MitmModuleRule, MitmModuleRuleSet, MitmModuleStatus, MitmModuleStatusList, MitmModuleView,
-    MitmRefusedRule, MitmResourceState, MitmRuleProviderKind, MitmRuleSetSource,
+    MitmDomainEntry, MitmFetchFailure, MitmFetchFailureReason, MitmListEdit, MitmModuleNetwork,
+    MitmModulePolicy, MitmModuleProblem, MitmModuleResourceStatus, MitmModuleRule,
+    MitmModuleRuleSet, MitmModuleStatus, MitmModuleStatusList, MitmModuleView, MitmRefusedRule,
+    MitmResourceState, MitmRuleSetSource,
 };
 
 pub fn module_view(view: ModuleView) -> MitmModuleView {
@@ -32,8 +30,8 @@ pub fn module_view(view: ModuleView) -> MitmModuleView {
         format,
         meta,
         off,
-        arguments: arguments.into_iter().map(argument).collect(),
-        resources: resources.into_iter().map(resource).collect(),
+        arguments,
+        resources,
         declared_scripts,
         asks_consent,
         issues,
@@ -41,37 +39,8 @@ pub fn module_view(view: ModuleView) -> MitmModuleView {
         rules: rules.into_iter().map(rule).collect(),
         rule_sets: rule_sets.into_iter().map(rule_set).collect(),
         network: network(asked),
-        ignored: ignored.into_iter().map(ignored_line).collect(),
+        ignored,
     }
-}
-
-fn argument(argument: ArgumentDef) -> MitmModuleArgument {
-    let ArgumentDef {
-        name,
-        kind,
-        number,
-        default,
-        label,
-        desc,
-        line,
-    } = argument;
-    MitmModuleArgument {
-        name,
-        kind: match kind {
-            ArgumentKind::Text => MitmArgumentKind::Text,
-            ArgumentKind::Switch => MitmArgumentKind::Switch,
-            ArgumentKind::Select { options } => MitmArgumentKind::Select { options },
-        },
-        number,
-        default,
-        label,
-        desc,
-        line,
-    }
-}
-
-project_struct! {
-    fn resource(ResourceDef) -> MitmModuleResource { url, kind, lines }
 }
 
 fn rule(view: RuleView) -> MitmModuleRule {
@@ -111,24 +80,13 @@ fn rule_set(set: RuleSetDef) -> MitmModuleRuleSet {
         domain,
         source: match source {
             RuleSetSource::Url { url, interval } => MitmRuleSetSource::Url { url, interval },
-            RuleSetSource::Inline { rules } => MitmRuleSetSource::Inline {
-                rules: rules
-                    .into_iter()
-                    .map(|inline| {
-                        let InlineRule { line, rule } = inline;
-                        MitmModuleInlineRule { line, rule }
-                    })
-                    .collect(),
-            },
+            RuleSetSource::Inline { rules } => MitmRuleSetSource::Inline { rules },
             RuleSetSource::Builtin { rules } => MitmRuleSetSource::Builtin {
                 rules: rules.iter().map(|rule| (*rule).to_owned()).collect(),
             },
             RuleSetSource::File { file } => MitmRuleSetSource::File { file },
         },
-        provider: provider.map(|kind| {
-            let ProviderKind { behavior, format } = kind;
-            MitmRuleProviderKind { behavior, format }
-        }),
+        provider,
     }
 }
 
@@ -164,12 +122,6 @@ project_struct! {
         route_exclude_address: route_exclude_address.map(list_edit),
         bypass_domain: bypass_domain.map(list_edit),
         lines,
-    }
-}
-
-project_struct! {
-    fn ignored_line(IgnoredView) -> MitmModuleIgnored {
-        line, text, reason, detail,
     }
 }
 
@@ -262,10 +214,12 @@ mod tests {
         IgnoreReason, ModuleFormat, ModuleMeta, ModuleOff, ResourceKind,
     };
     use concord_proto::types::{
-        MitmBodyReplacement, MitmBodyRewrite, MitmDataType, MitmHeader, MitmHeaderAction,
-        MitmHeaderRewrite, MitmHostEntry, MitmHosts, MitmIssue, MitmIssueKind, MitmLineEntry,
-        MitmLineView, MitmMapLocal, MitmPhase, MitmScript, MitmScriptKind, MitmSourceEntry,
-        MitmSources, MitmUrlAction, MitmUrlRewrite, MitmValidateResult,
+        MitmArgumentKind, MitmBodyReplacement, MitmBodyRewrite, MitmDataType, MitmHeader,
+        MitmHeaderAction, MitmHeaderRewrite, MitmHostEntry, MitmHosts, MitmIssue, MitmIssueKind,
+        MitmLineEntry, MitmLineView, MitmMapLocal, MitmModuleArgument, MitmModuleIgnored,
+        MitmModuleInlineRule, MitmModuleResource, MitmPhase, MitmRuleProviderKind, MitmScript,
+        MitmScriptKind, MitmSourceEntry, MitmSources, MitmUrlAction, MitmUrlRewrite,
+        MitmValidateResult,
     };
     use serde::Serialize;
     use serde_json::{Value, json};
@@ -487,9 +441,9 @@ mod tests {
             },
             off: Some(ModuleOff::RequirementUnreadable),
             arguments: vec![
-                ArgumentDef {
+                MitmModuleArgument {
                     name: "a".into(),
-                    kind: ArgumentKind::Select {
+                    kind: MitmArgumentKind::Select {
                         options: vec!["x".into(), "y".into()],
                     },
                     number: false,
@@ -498,9 +452,9 @@ mod tests {
                     desc: None,
                     line: 2,
                 },
-                ArgumentDef {
+                MitmModuleArgument {
                     name: "b".into(),
-                    kind: ArgumentKind::Switch,
+                    kind: MitmArgumentKind::Switch,
                     number: true,
                     default: "true".into(),
                     label: None,
@@ -508,7 +462,7 @@ mod tests {
                     line: 3,
                 },
             ],
-            resources: vec![ResourceDef {
+            resources: vec![MitmModuleResource {
                 url: "https://a.test/s.js".into(),
                 kind: ResourceKind::MapLocal,
                 lines: vec![5, 6],
@@ -547,7 +501,7 @@ mod tests {
                         url: "https://a.test/set".into(),
                         interval: Some(86400),
                     },
-                    provider: Some(ProviderKind {
+                    provider: Some(MitmRuleProviderKind {
                         behavior: "domain".into(),
                         format: "text".into(),
                     }),
@@ -565,7 +519,7 @@ mod tests {
                     name: "mitm-3".into(),
                     domain: false,
                     source: RuleSetSource::Inline {
-                        rules: vec![InlineRule {
+                        rules: vec![MitmModuleInlineRule {
                             line: 10,
                             rule: "DOMAIN,b.test".into(),
                         }],
@@ -590,7 +544,7 @@ mod tests {
                 },
             ],
             network: network_def(),
-            ignored: vec![IgnoredView {
+            ignored: vec![MitmModuleIgnored {
                 line: 11,
                 text: "[Panel]".into(),
                 reason: IgnoreReason::AppOnly,

@@ -10,18 +10,17 @@ use concord_config::mitm::modules::AppliedModule;
 use concord_download::Fetcher;
 use concord_mitm::{
     Body, BodyPart, CaError, CertificateInfo, EVENT_NETWORK_CHANGED, Exchange, ExchangeList,
-    ExchangeQuery, Limits, LocalClock, MemoryShort, Mitm, MitmEnv, ModuleView, QueryAnswer,
+    ExchangeQuery, LocalClock, MemoryShort, Mitm, MitmEnv, ModuleView, QueryAnswer,
     RawConfig as MitmConfig, ScriptOutput, Validation,
 };
 use concord_platform::HomeDir;
-use concord_tls::TrustStore;
 use concord_tunnel::{ConnTable, Tunnel};
 use serde_json::Value;
 
 #[cfg(not(all(test, unix)))]
 use self::store::StoreHandles;
-use self::store::{Applied, Refetch, ResourceStore};
-pub(crate) use self::store::{PostCommitWork, PreparedApply};
+pub(crate) use self::store::{Applied, PostCommitWork, PreparedApply};
+use self::store::{Refetch, ResourceStore};
 #[cfg(all(test, unix))]
 pub(crate) use self::store::{ResourceStore as ModuleResources, StoreHandles};
 use super::NOT_INITIALIZED;
@@ -253,34 +252,15 @@ impl MitmService {
 
     /// Waits for `gate` and compiles the section before any profile state is published.
     /// Cancelling this future leaves active MITM state, trust and status intact.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the section, what it loads and what it is compiled under"
-    )]
     pub(crate) async fn prepare_apply(
         &self,
         term: ActiveTerm,
-        section: &MitmDef,
-        modules: Vec<AppliedModule>,
-        limits: Limits,
-        trust: Arc<TrustStore>,
-        pins: Arc<concord_mitm::Pins>,
-        tasks: Tasks,
-        etag_support: bool,
+        applied: Applied,
     ) -> Result<PreparedApply, Failure> {
         let active = term.0;
-        let applied = Arc::new(Applied {
-            section: section.clone(),
-            modules,
-            limits,
-            trust,
-            pins,
-            tasks,
-            etag_support,
-        });
         active
             .store
-            .prepare_apply(active.mitm.clone(), applied)
+            .prepare_apply(active.mitm.clone(), Arc::new(applied))
             .await
     }
 

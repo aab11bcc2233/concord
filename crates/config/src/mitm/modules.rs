@@ -263,9 +263,9 @@ pub(crate) fn read(raw: &mut RawConfig, texts: &ModuleTexts, limit: ModuleLimit)
     let list = section
         .modules
         .into_iter()
-        .map(|spec| {
-            let source = match (&spec.text, &spec.path) {
-                (Some(text), _) => Ok(text.clone()),
+        .map(|mut spec| {
+            let source = match (spec.text.take(), &spec.path) {
+                (Some(text), _) => Ok(text),
                 (None, Some(_)) => texts
                     .get(&spec.name)
                     .cloned()

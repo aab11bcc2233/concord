@@ -9,9 +9,9 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::IgnoreReason;
 use super::resource::is_url;
 use super::source::split_commas;
+use super::{IgnoreReason, InlineRule, ProviderKind};
 use crate::builtin::Reject;
 use crate::mitm::text::unquote;
 use crate::rule::{MAX_RULE_NESTING, REQUIRES_RESOLVE};
@@ -39,7 +39,7 @@ pub struct ModuleRule {
     pub requires_resolve: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum RuleSetSource {
     /// Downloaded every `interval` seconds, 0 for never; none given, the host's default.
@@ -53,13 +53,7 @@ pub enum RuleSetSource {
     File { file: String },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct InlineRule {
-    pub line: u32,
-    pub rule: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RuleSetDef {
     /// `mitm-` and a hash of where the set comes from, so one set shared by modules is one
     /// provider.
@@ -70,14 +64,6 @@ pub struct RuleSetDef {
     /// A Stash provider's own kind; none for Surge's and Loon's sets.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<ProviderKind>,
-}
-
-/// A Stash rule provider's `behavior` and `format` in mihomo's words, which the profile's rule
-/// provider takes as they are.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ProviderKind {
-    pub behavior: String,
-    pub format: String,
 }
 
 /// Surge's internal rule sets as rules/ruleset.html lists them.

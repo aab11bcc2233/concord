@@ -110,6 +110,18 @@ impl Cond {
         }
     }
 
+    /// Whether it holds a domain pattern of its own.
+    pub fn is_domain(&self) -> bool {
+        matches!(
+            self,
+            Cond::Domain(_)
+                | Cond::DomainSuffix(_)
+                | Cond::DomainKeyword(_)
+                | Cond::DomainWildcard(_)
+                | Cond::DomainRegex(_)
+        )
+    }
+
     /// `src` is the rule's `src` parameter, which turns `GEOIP`, `IP-CIDR` and
     /// the like into their source variants.
     pub fn kind(&self, src: bool) -> RuleKind {

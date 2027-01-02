@@ -1,3 +1,4 @@
+mod activity;
 mod admission;
 mod body;
 mod body_pool;
@@ -78,7 +79,7 @@ pub use facade::{
 pub use limits::{
     HostCeilings, HttpCeilings, LimitError, Limits, Lowered, RawLimits, resolve_limits,
 };
-pub use module_view::{IgnoredView, ModuleView, RuleView};
+pub use module_view::{ModuleView, RuleView};
 pub use rules::{PinKey, PinRead, Pins};
 pub use script::{
     EVENT_ENGINE_STARTED, EVENT_NETWORK_CHANGED, EVENT_PROFILE_RELOADED, ScriptError,

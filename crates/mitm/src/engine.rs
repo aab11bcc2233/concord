@@ -354,7 +354,7 @@ impl Core {
             return false;
         }
         let (None, Some(ip)) = (flow.name.rule(), flow.dst_ip) else {
-            return self.config.hosts.matches(flow.domain(), flow.port);
+            return self.lists(flow);
         };
         let key = (ip, flow.port);
         let cached = lock(&self.quic).get(&key);

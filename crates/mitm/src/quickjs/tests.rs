@@ -2147,7 +2147,7 @@ fn one_load_at_a_time_compiles_its_scripts_two_at_once_and_keeps_their_order() {
 
     let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let load = || {
-        super::compile_on_threads(&[0, 1, 2, 3, 4, 5], |&n| {
+        super::compile_on_threads(2, &[0, 1, 2, 3, 4, 5], |&n| {
             most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
             std::thread::sleep(Duration::from_millis(30));
             running.fetch_sub(1, Ordering::SeqCst);

@@ -8,13 +8,14 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use super::arguments::{ArgumentDef, ArgumentKind, Arguments};
+use super::arguments::Arguments;
 use super::network::{bootstrap_server, dns_server};
 use super::rule::{Refusal, RuleReader};
 use super::source::{ListMark, numbered, section_name};
 use super::surge::Reader;
 use super::{
-    IgnoreReason, IgnoredLine, ModuleDef, ModuleFormat, ModuleInput, ModuleMeta, Unreadable,
+    ArgumentDef, ArgumentKind, IgnoreReason, IgnoredLine, ModuleDef, ModuleFormat, ModuleInput,
+    ModuleMeta, Unreadable,
 };
 use crate::mitm::module::{DomainEntry, InlineRule, ListEdit, ProviderKind, RuleSetSource};
 use crate::mitm::text::unquote;

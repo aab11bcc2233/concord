@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use concord_common::intercept::{ConnTag, RuleLabel};
+use concord_common::intercept::{ConnTag, MatchedRule};
 use concord_common::sync::lock;
 use time::OffsetDateTime;
 
@@ -534,10 +534,10 @@ impl Cap {
         }
     }
 
-    pub fn routed(&self, chain: &[Arc<str>], rule: Option<&RuleLabel>) {
+    pub fn routed(&self, chain: &[Arc<str>], rule: Option<&MatchedRule>) {
         if let Some(c) = &self.capture {
             let note = RouteNote {
-                rule: rule.map_or_else(String::new, |rule| rule.name.to_string()),
+                rule: rule.map_or_else(String::new, |rule| rule.type_name.to_string()),
                 rule_payload: rule.map_or_else(String::new, |rule| rule.payload.to_string()),
                 chains: chain.iter().map(ToString::to_string).collect(),
             };

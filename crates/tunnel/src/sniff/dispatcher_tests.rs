@@ -104,7 +104,7 @@ fn with_stubs(mut dispatcher: Dispatcher, stubs: Vec<(Stub, bool)>) -> Dispatche
             kind: SnifferKind::Http,
             ports: vec![(0, u16::MAX)],
             override_dest: DestOverride::from_bool(override_dest),
-            transport: Transport::Stream(Box::new(stub)),
+            stream: Some(Box::new(stub)),
         })
         .collect();
     dispatcher
@@ -642,7 +642,7 @@ fn sniffers_are_ordered_tls_http_quic_with_default_ports() {
     let layout: Vec<_> = dispatcher
         .sniffers
         .iter()
-        .map(|c| (c.ports.clone(), matches!(c.transport, Transport::Quic)))
+        .map(|c| (c.ports.clone(), c.kind == SnifferKind::Quic))
         .collect();
     assert_eq!(
         layout,
@@ -652,8 +652,6 @@ fn sniffers_are_ordered_tls_http_quic_with_default_ports() {
             (vec![(443, 443)], true),
         ]
     );
-    assert!(dispatcher.enabled());
-    assert!(!plain().enabled());
 }
 
 #[test]
@@ -780,7 +778,7 @@ fn with_counting<S: DataSniffer + 'static>(sniffer: S) -> (Dispatcher, Seen) {
         kind: SnifferKind::Http,
         ports: vec![(0, u16::MAX)],
         override_dest: DestOverride::ReplaceHost,
-        transport: Transport::Stream(Box::new(CountingSniffer {
+        stream: Some(Box::new(CountingSniffer {
             inner: sniffer,
             seen: seen.clone(),
         })),

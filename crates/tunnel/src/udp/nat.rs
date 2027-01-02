@@ -370,9 +370,7 @@ fn prepare_flow_state(runtime: &Runtime, meta: FlowMeta) -> Option<(FlowState, O
         state.module_name = ModuleName::Wanted;
     }
 
-    let plan = (runtime.sniffer.enabled() || state.module_name == ModuleName::Wanted)
-        .then(|| runtime.sniffer.plan_udp(&state.sniff_target()))
-        .flatten();
+    let plan = runtime.sniffer.plan_udp(&state.sniff_target());
     match &plan {
         None => state.module_name = ModuleName::Unread,
         Some(plan) if plan.is_for_modules_alone() => state.module_name = ModuleName::Missing,

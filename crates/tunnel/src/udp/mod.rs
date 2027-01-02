@@ -910,7 +910,7 @@ pub(crate) mod tests {
             key: key.clone(),
             _leaf: Arc::downgrade(leaf),
             inner: wire,
-            registration: inner.table.register(record, 0),
+            registration: inner.table.register(record),
             reply: SessionReply::Shared(ArcSwap::from_pointee(client)),
             first_target: "1.1.1.1:53".parse().unwrap(),
             restore: Restores::default(),

@@ -222,7 +222,7 @@ pub struct Route {
     /// The outbounds the connection leaves through, exit first. Requests with equal
     /// chains may share a connection.
     pub chain: Arc<[Arc<str>]>,
-    pub rule: Option<RuleLabel>,
+    pub rule: Option<MatchedRule>,
     /// A rule ahead of the deciding one was left undecided for want of the request, so
     /// routing again with it may end elsewhere.
     pub http_pending: bool,
@@ -233,7 +233,7 @@ impl Route {
     /// Constructs a decided route from an exclusive [`RouteDecision`].
     pub fn new(
         chain: Arc<[Arc<str>]>,
-        rule: Option<RuleLabel>,
+        rule: Option<MatchedRule>,
         http_pending: bool,
         decision: RouteDecision,
     ) -> Route {
@@ -303,8 +303,8 @@ impl ConnTag {
 }
 
 #[derive(Clone, Debug)]
-pub struct RuleLabel {
-    pub name: Arc<str>,
+pub struct MatchedRule {
+    pub type_name: Arc<str>,
     pub payload: Arc<str>,
     /// Its position in the main rule list, as `ConnRecord::rule_index`.
     pub index: Option<u32>,
@@ -313,7 +313,7 @@ pub struct RuleLabel {
 #[derive(Debug)]
 pub struct DialFailure {
     pub chain: Vec<Arc<str>>,
-    pub rule: Option<RuleLabel>,
+    pub rule: Option<MatchedRule>,
     pub error: io::Error,
     /// The failed connection, for [`UpstreamDialer::list_failed`]; only of a dial with
     /// [`UpstreamRequest::hold`].
@@ -351,7 +351,7 @@ pub trait UpstreamDialer: Send + Sync {
         &self,
         flow: &InterceptFlow,
         chain: &[Arc<str>],
-        rule: Option<&RuleLabel>,
+        rule: Option<&MatchedRule>,
     ) -> Option<Arc<ConnTag>>;
 
     /// Lists the connection of a [`DialFailure`] whose client is closed for it.

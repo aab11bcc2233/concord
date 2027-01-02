@@ -184,11 +184,12 @@ pub trait ScriptRuntime: Send + Sync {
     ) -> Result<Arc<dyn ScriptProgram>, CompileError>;
 
     /// [Self::compile] for each name and source, in their order. A runtime may compile several
-    /// at once.
+    /// at once when `left`, where the host is short of memory, holds `memory_limit` for each.
     fn compile_all(
         &self,
         sources: &[(&str, &[u8])],
         memory_limit: usize,
+        _left: Option<u64>,
     ) -> Vec<Result<Arc<dyn ScriptProgram>, CompileError>> {
         sources
             .iter()
@@ -234,6 +235,7 @@ impl ScriptHost {
         &self,
         names: impl Iterator<Item = &'a str>,
         memory_limit: usize,
+        left: Option<u64>,
         prepared: &PreparedResources,
         newly_compiled: &mut NewPrograms,
     ) {
@@ -257,7 +259,7 @@ impl ScriptHost {
             .iter()
             .map(|(name, source, _)| (*name, source.as_ref()))
             .collect();
-        let compiled = runtime.compile_all(&sources, memory_limit);
+        let compiled = runtime.compile_all(&sources, memory_limit, left);
         newly_compiled.extend(missing.iter().map(|(_, _, key)| *key).zip(compiled));
     }
 

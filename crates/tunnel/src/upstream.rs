@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::flow::FlowState;
 use crate::intercept::{
-    ConnTag, DialFailure, HeldConn, InterceptFlow, Route, RouteDecision, RoutePlan, RuleLabel,
+    ConnTag, DialFailure, HeldConn, InterceptFlow, MatchedRule, Route, RouteDecision, RoutePlan,
     Upstream, UpstreamDialer, UpstreamRequest,
 };
 use crate::metered::Metered;
@@ -22,14 +22,6 @@ pub(crate) struct TunnelUpstream {
     pub inner: Weak<Inner>,
 }
 
-fn label_of(decision: &Decision) -> Option<RuleLabel> {
-    decision.rule.as_ref().map(|rule| RuleLabel {
-        name: rule.type_name.clone(),
-        payload: rule.payload.clone(),
-        index: rule.index,
-    })
-}
-
 impl From<FailedDial> for DialFailure {
     fn from(failed: FailedDial) -> Self {
         let outermost = failed
@@ -38,7 +30,7 @@ impl From<FailedDial> for DialFailure {
             .and_then(|decision| decision.chain.last().cloned());
         DialFailure {
             chain: outermost.into_iter().collect(),
-            rule: failed.decision.as_deref().and_then(label_of),
+            rule: failed.decision.and_then(|decision| decision.rule.clone()),
             error: failed.error,
             record: None,
         }
@@ -131,7 +123,7 @@ impl RoutePlan for Plan {
         let record = record_of(&flow, &decision, &remote);
         let all_closed = || DialFailure {
             chain: decision.chain.to_vec(),
-            rule: label_of(&decision),
+            rule: decision.rule.clone(),
             error: closed_while_dialing(),
             record: None,
         };
@@ -140,7 +132,7 @@ impl RoutePlan for Plan {
                 return Err(all_closed());
             }
             let conn = ConnTag::of(&record);
-            let registration = inner.table.prepare(record, 0);
+            let registration = inner.table.prepare(record);
             let held = Held {
                 table: inner.table.clone(),
                 tracked: registration.tracked().clone(),
@@ -199,7 +191,7 @@ impl UpstreamDialer for TunnelUpstream {
         flow.retry = request.retry;
         let decision = route_traced(&runtime, &mut flow, &runtime.live()).await?;
         let chain = Arc::from(decision.chain.clone());
-        let rule = label_of(&decision);
+        let rule = decision.rule.clone();
         let http_pending = decision.http_pending;
         let decision = match decision.reject() {
             Some(reject) => {
@@ -230,12 +222,12 @@ impl UpstreamDialer for TunnelUpstream {
         &self,
         flow: &InterceptFlow,
         chain: &[Arc<str>],
-        rule: Option<&RuleLabel>,
+        rule: Option<&MatchedRule>,
     ) -> Option<Arc<ConnTag>> {
         let inner = self.inner.upgrade()?;
         let meta = FlowState::of_intercept(flow).conn_meta(String::new());
         let (name, payload) = match rule {
-            Some(rule) => (rule.name.clone(), rule.payload.clone()),
+            Some(rule) => (rule.type_name.clone(), rule.payload.clone()),
             None => (Arc::from(""), Arc::from("")),
         };
         let mut record = ConnRecord::new(meta, chain.into(), Box::new([]), name, payload, false, 0);
@@ -245,7 +237,7 @@ impl UpstreamDialer for TunnelUpstream {
         let record = Arc::new(record);
         let _ = record.decryption.set(Decryption::Decrypted);
         let conn = ConnTag::of(&record);
-        drop(inner.table.register(record, 0));
+        drop(inner.table.register(record));
         Some(conn)
     }
 

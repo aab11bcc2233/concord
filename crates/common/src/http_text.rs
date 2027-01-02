@@ -10,8 +10,7 @@ pub fn is_token(bytes: &[u8]) -> bool {
         })
 }
 
-/// Whether `data` opens with an HTTP/1 request line, `None` while too short to tell; `passed`,
-/// zero at first, keeps how far it got.
+/// `None` while `data` is too short to tell; `passed`, zero at first, keeps how far it got.
 pub fn opens_http1(data: &[u8], passed: &mut usize) -> Option<bool> {
     const VERSION: &[u8] = b"HTTP/1.";
     data.first()?;

@@ -252,7 +252,8 @@ dto! {
 
     /// An `opened` entry that a client already has is a repeat and replaces it.
     /// A connection that opened and closed between two batches is in both lists,
-    /// so apply `opened` first, then `counters` and `ended`, then `closed`.
+    /// so apply `opened` first, then `counters` and `ended`, then `closed`. With `countersOnly`
+    /// it is in `counters` and `closed` alone.
     pub struct ConnectionDelta {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub opened: Vec<ConnectionInfo>,
@@ -261,7 +262,8 @@ dto! {
         /// Totals since each connection opened. Every id in `closed` has an
         /// entry here with its final totals, whether or not the subscription
         /// asked for `counters`; the others are only sent when it did, for the
-        /// connections whose traffic moved.
+        /// connections whose traffic moved and, with `countersOnly`, for each
+        /// newly opened one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub counters: Vec<ConnectionCounter>,
         /// Every id in `closed` has an entry here with why it ended, unless the

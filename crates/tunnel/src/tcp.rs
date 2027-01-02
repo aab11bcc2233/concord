@@ -199,8 +199,7 @@ async fn set_up(
         flow.module_name = ModuleName::Wanted;
     }
     let mut head = Vec::new();
-    let sniffs = runtime.sniffer.enabled() || flow.module_name == ModuleName::Wanted;
-    if sniffs && !is_mail_port(flow.port) {
+    if !is_mail_port(flow.port) {
         let mut target = flow.sniff_target();
         if runtime
             .sniffer

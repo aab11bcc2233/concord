@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use self::lexer::{Part, Token, lex};
-use super::IgnoreReason;
-use super::arguments::{ArgumentDef, Arguments};
+use super::arguments::Arguments;
 use super::rule::Refusal;
+use super::{ArgumentDef, IgnoreReason};
 use crate::mitm::{
     BodyRewriteDef, HeaderRewriteDef, LineError, MapLocalDef, Read, ScriptDef, UrlRewriteDef,
 };

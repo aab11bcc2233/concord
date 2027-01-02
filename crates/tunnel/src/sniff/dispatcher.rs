@@ -122,16 +122,12 @@ impl ValidatedHost {
     }
 }
 
-enum Transport {
-    Stream(Box<dyn DataSniffer>),
-    Quic,
-}
-
 struct Configured {
     kind: SnifferKind,
     ports: Vec<(u16, u16)>,
     override_dest: DestOverride,
-    transport: Transport,
+    /// `None` for QUIC, which reads datagrams.
+    stream: Option<Box<dyn DataSniffer>>,
 }
 
 impl Configured {
@@ -355,16 +351,16 @@ impl Dispatcher {
                     .map(|&(a, b)| (a.min(b), a.max(b)))
                     .collect()
             };
-            let transport = match kind {
-                SnifferKind::Tls => Transport::Stream(Box::new(TlsSniffer)),
-                SnifferKind::Http => Transport::Stream(Box::new(HttpSniffer)),
-                SnifferKind::Quic => Transport::Quic,
+            let stream: Option<Box<dyn DataSniffer>> = match kind {
+                SnifferKind::Tls => Some(Box::new(TlsSniffer)),
+                SnifferKind::Http => Some(Box::new(HttpSniffer)),
+                SnifferKind::Quic => None,
             };
             sniffers.push(Configured {
                 kind,
                 ports,
                 override_dest: DestOverride::from_bool(entry.override_dest),
-                transport,
+                stream,
             });
         }
 
@@ -382,23 +378,18 @@ impl Dispatcher {
         }
     }
 
-    pub fn enabled(&self) -> bool {
-        self.enable
-    }
-
     fn tcp_candidates(&self, dst_port: u16) -> impl Iterator<Item = Candidate<'_>> {
         self.sniffers
             .iter()
             .filter(move |c| self.enable && c.supports_port(dst_port))
-            .filter_map(|c| match &c.transport {
-                Transport::Stream(sniffer) => Some(Candidate {
+            .filter_map(|c| {
+                Some(Candidate {
                     kind: c.kind,
-                    sniffer: sniffer.as_ref(),
+                    sniffer: c.stream.as_deref()?,
                     own: Some(c.override_dest),
                     modules: false,
                     want: 1,
-                }),
-                Transport::Quic => None,
+                })
             })
     }
 
@@ -470,7 +461,7 @@ impl Dispatcher {
             .sniffers
             .iter()
             .filter(|_| self.enable)
-            .find(|c| matches!(c.transport, Transport::Quic) && c.supports_port(target.dst_port))
+            .find(|c| c.kind == SnifferKind::Quic && c.supports_port(target.dst_port))
             .filter(|_| self.policy.sniffs(target))
             .map(|quic| (self.policy.clone(), quic.override_dest));
         (configured.is_some() || target.wants_module_name(SnifferKind::Quic))

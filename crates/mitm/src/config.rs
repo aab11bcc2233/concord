@@ -310,6 +310,7 @@ impl Config {
         env.scripts.compile_ahead(
             checked.iter().flatten().map(CheckedScript::path),
             compile_limit,
+            env.room.left(),
             prepared,
             newly_compiled,
         );

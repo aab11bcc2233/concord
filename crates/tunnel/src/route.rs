@@ -21,7 +21,7 @@ use rand::seq::IndexedRandom;
 use tokio::time::timeout;
 
 use crate::flow::FlowState;
-use crate::intercept::Reject;
+use crate::intercept::{MatchedRule, Reject};
 use crate::runtime::{LiveOptions, Runtime};
 
 /// A script's own requests go out as the core's, which are not asked, so no rule script
@@ -64,13 +64,6 @@ fn rule_request(flow: &FlowState, state: &RouteState) -> RuleScriptRequest {
             false => flow.resolved.clone(),
         }),
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct MatchedRule {
-    pub type_name: Arc<str>,
-    pub payload: Arc<str>,
-    pub index: Option<u32>,
 }
 
 /// What the joined network took the flow for.

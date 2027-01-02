@@ -3,14 +3,14 @@ use std::error::Error as _;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use concord_common::HttpFacts;
 use concord_common::intercept::{
-    ConnTag, HeldConn, InterceptFlow, Route, RuleLabel, UpstreamRequest,
+    ConnTag, HeldConn, InterceptFlow, MatchedRule, Route, UpstreamRequest,
 };
 use concord_common::pressure::MemoryPressure;
 use concord_common::sync::lock;
@@ -21,13 +21,13 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rustls_pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 use tokio_util::future::FutureExt as _;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
+use crate::activity::{Activity, ActivityGuard, idle_since};
 use crate::body::Body;
 use crate::capture::Cap;
 use crate::engine::{ALPN_H2, ALPN_HTTP1, Core, HANDSHAKE_TIMEOUT};
@@ -79,7 +79,7 @@ pub(crate) struct UpConn {
 #[derive(Debug)]
 pub(crate) struct Hop {
     pub chain: Arc<[Arc<str>]>,
-    pub rule: Option<RuleLabel>,
+    pub rule: Option<MatchedRule>,
 }
 
 impl Hop {
@@ -119,42 +119,6 @@ struct Ready {
     tls: tokio_rustls::client::TlsStream<BoxStream>,
     conn: Option<Arc<ConnTag>>,
     hop: Arc<Hop>,
-}
-
-#[derive(Default)]
-pub(crate) struct Activity {
-    inflight: AtomicUsize,
-    last: Mutex<Option<Instant>>,
-    done: Notify,
-}
-
-impl Activity {
-    pub(crate) fn begin(self: &Arc<Self>) -> ActivityGuard {
-        self.inflight.fetch_add(1, Ordering::Relaxed);
-        ActivityGuard(self.clone())
-    }
-
-    pub(crate) fn is_idle(&self) -> bool {
-        self.inflight.load(Ordering::Acquire) == 0
-    }
-
-    fn never_began(&self) -> bool {
-        self.is_idle() && lock(&self.last).is_none()
-    }
-}
-
-pub(crate) struct ActivityGuard(Arc<Activity>);
-
-impl Drop for ActivityGuard {
-    fn drop(&mut self) {
-        {
-            let mut last = lock(&self.0.last);
-            *last = Some(Instant::now());
-        }
-        if self.0.inflight.fetch_sub(1, Ordering::AcqRel) == 1 {
-            self.0.done.notify_one();
-        }
-    }
 }
 
 /// Serves the decrypted requests of one client connection.
@@ -301,7 +265,7 @@ impl Session {
         cap: &Cap,
         flow: &InterceptFlow,
         chain: &[Arc<str>],
-        rule: Option<&RuleLabel>,
+        rule: Option<&MatchedRule>,
     ) {
         cap.routed(chain, rule);
         if let Some(id) = self.core.shared.dialer.record_closed(flow, chain, rule) {
@@ -629,28 +593,6 @@ fn log_end(result: Result<(), hyper::Error>) {
     }
 }
 
-/// Ends once nothing of `activity` has been under way for `idle`.
-pub(crate) async fn idle_watch(activity: Arc<Activity>, idle: Duration) {
-    idle_since(&activity, Instant::now(), idle).await;
-}
-
-/// As [`idle_watch`], for an activity that was idle from `started` if it never began.
-async fn idle_since(activity: &Activity, started: Instant, idle: Duration) {
-    loop {
-        if !activity.is_idle() {
-            activity.done.notified().await;
-            continue;
-        }
-        let now = Instant::now();
-        let since = lock(&activity.last).unwrap_or(started);
-        let deadline = since + idle;
-        if now >= deadline {
-            return;
-        }
-        tokio::time::sleep_until(deadline).await;
-    }
-}
-
 #[cfg_attr(
     not(feature = "script"),
     allow(dead_code, reason = "only the interpreter reads what a run is given")
@@ -687,6 +629,8 @@ impl ScriptDial for SessionDial {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
     use crate::body::{ExchangeBody, empty};
     use crate::body_pool::BodyLease;
@@ -822,67 +766,6 @@ mod tests {
         drop(origin);
         assert!(rt.block_on(answer).unwrap().is_err());
         assert_eq!(second.connections.load(Ordering::SeqCst), 0);
-    }
-
-    #[test]
-    fn an_activity_ends_even_after_a_holder_poisoned_its_clock() {
-        let activity = Arc::new(Activity::default());
-        activity.inflight.fetch_add(1, Ordering::Relaxed);
-        let guard = ActivityGuard(activity.clone());
-        concord_test_support::poison(&activity.last);
-        drop(guard);
-        assert_eq!(activity.inflight.load(Ordering::Relaxed), 0);
-        assert!(lock(&activity.last).is_some());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn idle_watch_waits_for_long_inflight_requests_then_expires_at_idle_timeout() {
-        let activity = Arc::new(Activity::default());
-        activity.inflight.fetch_add(1, Ordering::AcqRel);
-        let guard = ActivityGuard(activity.clone());
-        let watch = tokio::spawn(idle_watch(activity, IDLE_TIMEOUT));
-        tokio::task::yield_now().await;
-
-        tokio::time::advance(IDLE_TIMEOUT * 2).await;
-        tokio::task::yield_now().await;
-        assert!(
-            !watch.is_finished(),
-            "inflight request must keep session alive"
-        );
-
-        drop(guard);
-        tokio::time::advance(IDLE_TIMEOUT - Duration::from_secs(1)).await;
-        tokio::task::yield_now().await;
-        assert!(
-            !watch.is_finished(),
-            "must wait full IDLE_TIMEOUT after request ends"
-        );
-
-        tokio::time::advance(Duration::from_secs(1)).await;
-        tokio::time::timeout(Duration::from_secs(1), watch)
-            .await
-            .expect("expires at IDLE_TIMEOUT")
-            .unwrap();
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn idle_watch_expires_a_session_that_never_received_a_request() {
-        let activity = Arc::new(Activity::default());
-        let watch = tokio::spawn(idle_watch(activity, IDLE_TIMEOUT));
-        tokio::task::yield_now().await;
-
-        tokio::time::advance(IDLE_TIMEOUT - Duration::from_secs(1)).await;
-        tokio::task::yield_now().await;
-        assert!(
-            !watch.is_finished(),
-            "zero-request session must stay alive until IDLE_TIMEOUT"
-        );
-
-        tokio::time::advance(Duration::from_secs(1)).await;
-        tokio::time::timeout(Duration::from_secs(1), watch)
-            .await
-            .expect("expires at IDLE_TIMEOUT")
-            .unwrap();
     }
 
     #[tokio::test]

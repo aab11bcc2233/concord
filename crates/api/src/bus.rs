@@ -539,7 +539,7 @@ impl EventBus {
     }
 
     /// The same changes, with no connection whole.
-    pub fn watch_connection_counters(&self) -> ConnStream {
+    pub(crate) fn watch_connection_counters(&self) -> ConnStream {
         self.watch_conn(true, true)
     }
 

@@ -72,7 +72,18 @@ fn compile(source: &[u8], memory_limit: usize) -> Result<Compiled, CompileError>
     Ok(Compiled::new(bytecode, quantumult_only(text)))
 }
 
-fn compile_on_threads<S: Sync, R: Send>(sources: &[S], compile: impl Fn(&S) -> R + Sync) -> Vec<R> {
+fn compile_threads(memory_limit: usize, left: Option<u64>) -> usize {
+    left.map_or(COMPILE_THREADS, |left| {
+        let fit = left / (memory_limit as u64).max(1);
+        usize::try_from(fit).map_or(COMPILE_THREADS, |fit| fit.clamp(1, COMPILE_THREADS))
+    })
+}
+
+fn compile_on_threads<S: Sync, R: Send>(
+    threads: usize,
+    sources: &[S],
+    compile: impl Fn(&S) -> R + Sync,
+) -> Vec<R> {
     let _one_load = lock(&COMPILING);
     let next = AtomicUsize::new(0);
     let work = || {
@@ -83,7 +94,7 @@ fn compile_on_threads<S: Sync, R: Send>(sources: &[S], compile: impl Fn(&S) -> R
         .collect::<Vec<_>>()
     };
     let mut done = std::thread::scope(|scope| {
-        let helpers: Vec<_> = (1..COMPILE_THREADS.min(sources.len()))
+        let helpers: Vec<_> = (1..threads.min(sources.len()))
             .filter_map(|_| {
                 std::thread::Builder::new()
                     .name("mitm-compile".into())
@@ -122,11 +133,15 @@ impl ScriptRuntime for QuickJs {
         &self,
         sources: &[(&str, &[u8])],
         memory_limit: usize,
+        left: Option<u64>,
     ) -> Vec<Result<Arc<dyn ScriptProgram>, CompileError>> {
-        compile_on_threads(sources, |(_, source)| compile(source, memory_limit))
-            .into_iter()
-            .map(|compiled| Ok(self.program(compiled?)))
-            .collect()
+        let threads = compile_threads(memory_limit, left);
+        compile_on_threads(threads, sources, |(_, source)| {
+            compile(source, memory_limit)
+        })
+        .into_iter()
+        .map(|compiled| Ok(self.program(compiled?)))
+        .collect()
     }
 }
 
