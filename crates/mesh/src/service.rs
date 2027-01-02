@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -361,6 +362,13 @@ impl Mesh {
         }
     }
 
+    /// The ports the core listens on have changed without a new candidate.
+    pub fn set_own_ports(&self, own_ports: BTreeSet<u16>) {
+        if let Some(spec) = &self.lock_current().spec {
+            spec.slot().set_own_ports(own_ports);
+        }
+    }
+
     /// Synchronous stop half: closes the active slot without waiting for the node to stop.
     pub fn halt(&self) {
         let closed = {
@@ -456,10 +464,6 @@ impl MeshControl for Mesh {
         if let Some(spec) = &self.lock_current().spec {
             spec.slot().permit_https(self.inner.https.permit());
         }
-    }
-
-    fn is_same_user(&self, source: SocketAddr, target: SocketAddr) -> bool {
-        self.inner.active.load().is_same_user(source, target)
     }
 }
 

@@ -165,7 +165,8 @@ impl Engine {
         plan.accept.listen(&mut built.applied, !accepted, previous);
         let applied = &built.applied;
         let controller = &applied.general.external_controller;
-        peer_ports::refuse_own_ports(applied, controller, state.listeners.system_proxy())?;
+        let system_proxy = state.listeners.system_proxy();
+        let own_ports = peer_ports::refuse_own_ports(applied, controller, system_proxy)?;
         #[cfg(any(test, feature = "test-support"))]
         self.pause_after_setup_read().await;
         let (save, pins) = self
@@ -201,6 +202,7 @@ impl Engine {
             options: plan.options,
             selections,
             built,
+            own_ports,
             mitm: prepared_mitm,
             save,
             held,

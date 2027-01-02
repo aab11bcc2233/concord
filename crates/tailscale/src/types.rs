@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -12,7 +12,7 @@ use concord_common::{BoxStream, IpVersion, PacketSession};
 use concord_platform::HomeDir;
 use concord_tls::TrustStore;
 use tokio::net::UdpSocket;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::oneshot;
 use ts_keys::{DiscoPublicKey, NodeKeyPair, NodePublicKey};
 
 use crate::control::HttpsAccess;
@@ -149,27 +149,9 @@ pub(crate) struct Install {
 
 /// The last [`Install`] whose tables are in place, with the streams of an older identity sealed.
 /// It does not wait for a stack to attach: the stack in turn waits for the view this releases.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Installed {
     pub(crate) version: u64,
-    pub(crate) holders: Arc<HashMap<IpAddr, Holder>>,
-}
-
-/// Equal to an earlier one of its address only if the same device has kept the address since.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Holder {
-    pub(crate) id: NodeId,
-    pub(crate) since: u64,
-}
-
-#[derive(Clone)]
-pub struct Holders(pub(crate) watch::Receiver<Installed>);
-
-impl Holders {
-    pub fn holder(&self, addr: IpAddr) -> Option<Holder> {
-        let holder = self.0.borrow().holders.get(&addr).copied();
-        holder.filter(|_| self.0.has_changed().is_ok())
-    }
 }
 
 pub(crate) struct Netmap {
@@ -227,7 +209,6 @@ pub(crate) struct Peer {
     pub(crate) jailed: bool,
     pub(crate) wireguard_only: bool,
     pub(crate) owner: bool,
-    pub(crate) same_user: Vec<IpAddr>,
 }
 
 #[derive(Clone, Debug, Default)]

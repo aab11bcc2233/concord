@@ -133,9 +133,6 @@ pub(crate) fn build(
         let mut peer = peer(node, key, config.accept_routes, exit);
         let untagged = node.tags.is_empty() && tailnet.own.tags.is_empty();
         peer.owner = untagged && node.user == tailnet.own.user;
-        if peer.owner && is_users_own(node) {
-            peer.same_user = single_addrs(node).collect();
-        }
         Some(Arc::new(peer))
     });
     let unmeasured = is_auto(&config.exit_node) && !exit.report.has_nearest();
@@ -179,14 +176,6 @@ pub(crate) fn build(
         exit_wanted: wanted,
         unmeasured,
     }
-}
-
-/// Leaves out what `owner` takes from Go's `PeerAPI` and its `WhoIs` tells apart: a peer whose
-/// user is unknown, and one that is here through sharing.
-fn is_users_own(node: &Node) -> bool {
-    let known = node.id != 0 && node.user != 0;
-    let shared = node.sharer != 0 || node.hostinfo.sharee_node;
-    known && !shared && !node.unsigned_peer_api_only
 }
 
 fn cert_name(tailnet: &Tailnet) -> Option<Arc<str>> {
@@ -285,7 +274,6 @@ fn peer(node: &Node, key: NodePublicKey, accept_routes: bool, exit: bool) -> Pee
         jailed: node.is_jailed,
         wireguard_only: node.is_wireguard_only,
         owner: false,
-        same_user: Vec::new(),
     }
 }
 
@@ -427,7 +415,6 @@ pub(crate) fn digest(tailnet: &Tailnet, built: &Built) -> Digest {
         peers,
         dns,
         cert_name: built.map.cert_name.clone(),
-        user_owned: tailnet.own.tags.is_empty() && tailnet.own.user != 0,
     }
 }
 
@@ -833,41 +820,6 @@ mod tests {
     fn shown(tailnet: &Tailnet, config: &NodeConfig) -> Digest {
         let built = built(tailnet, config, None);
         digest(tailnet, &built)
-    }
-
-    fn same_user(own: Value, extra: Value) -> Vec<String> {
-        let mut tailnet = tailnet(vec![node(1, extra)]);
-        tailnet.own = node(100, own);
-        let built = built(&tailnet, &config(false, ""), None);
-        let peers = built.map.peers.iter();
-        let addrs = peers.flat_map(|peer| peer.same_user.iter().map(ToString::to_string));
-        addrs.collect()
-    }
-
-    #[test]
-    fn a_peer_is_the_users_own_unless_tagged_shared_or_of_an_unknown_user() {
-        let mine = || json!({ "User": 7 });
-        let both = json!({
-            "User": 7, "Addresses": ["100.64.0.1/32", "fd7a:115c:a1e0::1/128"],
-            "AllowedIPs": ["100.64.0.1/32", "fd7a:115c:a1e0::1/128", "10.0.0.0/8"],
-        });
-        let its_own = ["100.64.0.1", "fd7a:115c:a1e0::1"];
-        assert_eq!(same_user(mine(), both), its_own, "no subnet of it");
-
-        let none: [&str; 0] = [];
-        for other in [
-            json!({ "User": 8 }),
-            json!({ "User": 7, "Tags": ["tag:server"] }),
-            json!({ "User": 7, "Sharer": 8 }),
-            json!({ "User": 7, "Hostinfo": { "ShareeNode": true } }),
-            json!({ "User": 7, "UnsignedPeerAPIOnly": true }),
-            json!({ "User": 7, "ID": 0 }),
-        ] {
-            assert_eq!(same_user(mine(), other.clone()), none, "{other}");
-        }
-        let tagged = json!({ "User": 7, "Tags": ["tag:server"] });
-        assert_eq!(same_user(tagged, mine()), none);
-        assert_eq!(same_user(json!({}), json!({})), none, "no user at all");
     }
 
     #[test]

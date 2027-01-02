@@ -50,7 +50,6 @@ fn status(digest: &Digest, login: Option<&MeshLogin>) -> MeshStatus {
         peers: digest.peers.iter().map(peer).collect(),
         https: MeshHttps {
             name: digest.cert_name.as_deref().unwrap_or_default().to_owned(),
-            user_owned: digest.user_owned,
             state: MeshHttpsState::Idle,
         },
     }

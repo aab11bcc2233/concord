@@ -92,8 +92,6 @@ pub(crate) struct Node {
     /// The FQDN, with its trailing dot.
     pub(crate) name: String,
     pub(crate) user: i64,
-    /// Who shared it into this tailnet, zero for nobody.
-    pub(crate) sharer: i64,
     #[serde(with = "keys::optional")]
     pub(crate) key: Option<NodePublicKey>,
     /// `None`: it does not expire.

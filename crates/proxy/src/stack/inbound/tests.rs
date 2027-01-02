@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use concord_common::mesh::InboundPorts;
-use concord_common::{BoxStream, Dialed, Tasks};
+use concord_common::{BoxStream, Tasks};
 use concord_netstack::wire::{L4Checksum, Parsed, build_udp, parse_packet, parse_udp};
 use concord_netstack::{StackConfig as PeerConfig, TcpConfig, TcpStack};
 use gotatun::packet::Packet;
@@ -66,13 +66,7 @@ impl FlowHandler for Handler {
         panic!("admitted datagrams take the fixed path");
     }
 
-    fn handle_tcp_fixed(
-        &self,
-        meta: FlowMeta,
-        stream: BoxStream,
-        scope: CancellationToken,
-        _: Option<Dialed>,
-    ) {
+    fn handle_tcp_fixed(&self, meta: FlowMeta, stream: BoxStream, scope: CancellationToken) {
         let _ = self.seen.send(Seen::Tcp(meta, stream, scope));
     }
 

@@ -11,7 +11,7 @@ use concord_common::dns_relay::DnsHijack;
 use concord_common::mesh::{MeshClaims, TAILSCALE};
 use concord_common::scripts::ScriptHooks;
 use concord_common::{
-    Address, Answer, BoxStream, DialEnv, Dialed, FindProcessMode, FlowHandler, FlowKey, FlowMeta,
+    Address, Answer, BoxStream, DialEnv, FindProcessMode, FlowHandler, FlowKey, FlowMeta,
     HostResolver, InboundInfo, InboundKind, Initiator, IpVersion, LookupIps, Network, ProcessInfo,
     Tasks, TunnelMode, UdpFlow, UdpPayload, UdpReply, UdpRound,
 };
@@ -549,14 +549,8 @@ impl FlowHandler for Tunnel {
         Some(crate::udp::open_assoc(&self.inner))
     }
 
-    fn handle_tcp_fixed(
-        &self,
-        meta: FlowMeta,
-        stream: BoxStream,
-        scope: CancellationToken,
-        dialed: Option<Dialed>,
-    ) {
-        let task = crate::fixed::tcp(self.inner.clone(), meta, stream, scope, dialed);
+    fn handle_tcp_fixed(&self, meta: FlowMeta, stream: BoxStream, scope: CancellationToken) {
+        let task = crate::fixed::tcp(self.inner.clone(), meta, stream, scope);
         self.inner.tasks.spawn_to_end(task);
     }
 

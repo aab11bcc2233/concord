@@ -7,7 +7,7 @@ use std::time::Duration;
 use concord_common::mesh::{CONTROL_TIMEOUT, MeshLoginBy, MeshPing};
 use concord_common::{BoxStream, Tasks};
 use concord_proxy::stack::{DirectRx, RxReturn};
-use concord_tailscale::{Holders, IdentityEpoch, Traffic};
+use concord_tailscale::{IdentityEpoch, Traffic};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -59,10 +59,6 @@ impl ManagedNode {
             #[cfg(any(test, feature = "test-support"))]
             Self::Test(_) => drop(conn),
         }
-    }
-
-    pub(super) fn holders(&self) -> Option<Holders> {
-        self.tailnet().map(|(node, _)| node.holders())
     }
 
     fn link_changed(&self) {

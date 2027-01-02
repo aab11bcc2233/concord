@@ -776,32 +776,23 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   until the next apply. A core that a host drives ignores this key, with a warning, and takes the ports from
   `tailscaleInbound: {tcp, udp}` on each `config.apply`: an apply without the field opens none. mihomo has no
   equivalent; sing-box forwards every port and passes the connections through its router.
-- **Tailscale HTTPS:** a host may have the node serve one of its admitted TCP ports by HTTPS as well, on port 443 of the
-  node's own tailnet addresses, with `mesh.setHttps {network, https: {name, to, protected}}`. `name` is the node's own
-  name, which the user agreed to make public: every certificate is listed in public logs. `to` is the loopback port, and
+- **Tailscale HTTPS:** a host may have the node serve a loopback TCP port by HTTPS, on port 443 of the node's own
+  tailnet addresses, with `mesh.setHttps {network, https: {name, to, protected}}`. `name` is the node's own
+  name, which the user agreed to make public: every certificate is listed in public logs. `to` is the loopback port,
+  which need not be open to peers itself and is not opened by this, and
   `protected` says that the `certs` directory of the node's state is left out of the system's backups. The core then
   registers with Let's Encrypt, without an email address, proves the name through the control server, keeps the
   certificate and its keys in `certs`, readable by the owner alone, and renews it. An `ephemeral` node writes none of
   them and orders anew each time it starts or HTTPS is permitted again. The core does none of this without the
   call, for another name than the node has now, or with `protected` unset. The permit is not saved: a call without
   `https` withdraws it, and so does a restart. Port 443 opens only while a certificate for that name is in use and `to`
-  is among the admitted ports, and an admitted port 443 of the host's stays as it is. The connection is relayed like that
-  of any admitted port, after the TLS is taken off, and speaks HTTP/1.1. After a failure the core waits an hour, or as
-  long as the certificate authority asks, up to a week, before it tries again. `mesh.status` has it in `https`: `offered` says whether
+  is no port the core itself listens on, and a port 443 among the admitted ports stays as it is. The connection is
+  relayed like that of any admitted port, after the TLS is taken off, and speaks HTTP/1.1. After a failure the core
+  waits an hour, or as long as the certificate authority asks, up to a week, before it tries again. `mesh.status` has it in `https`: `offered` says whether
   the control server offers a certificate for `name`, and `state` is `idle`, `issuing`, `ready` or `failed`, the last
   with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
   `retryAt` in Unix milliseconds, absent when only a new permit brings another try. A profile cannot ask for this.
   mihomo has no equivalent; sing-box offers the node's certificate to its TLS inbounds.
-- **Tailscale HTTPS visitors:** the service behind port 443 can ask who a connection is from with `mesh.whoIs {network,
-  source, target}`, the two socket addresses of the connection as it accepted it. `sameUser` is true only for a
-  connection the core itself relays from port 443 for a device that belongs to the same user as this one, where neither
-  is tagged and the device is not there through sharing. It is false for programs of this device, for the plain ports,
-  and once the device has left the user or the tailnet, its address has gone to another device, or HTTPS was closed;
-  the core goes by the network map it has, so a change counts from when it arrives. Whoever a device of the user
-  forwards for counts as that device: the machines behind a subnet router that hides their addresses, and everyone who
-  may use a proxy it runs.
-  `userOwned` in the `https` of `mesh.status` says whether any device can be of the same user here: a tagged device has
-  no user.
 - **EasyTier:** `type: easytier` nodes take mihomo's options and join the network with easytier-core, the engine mihomo
   embeds, which is part of every Concord build. A node starts on first use, is restarted with mihomo's backoff when it
   fails, and stops when a reload or a provider update removes it; `reset_network`, and a TUN starting with auto-detected

@@ -1,6 +1,7 @@
 //! The ports a node's own addresses admit into the device's loopback. The committed table is
 //! slot state, and only the stack of a `Ready` tunnel carries entries made from it.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use concord_common::FlowHandler;
@@ -11,6 +12,9 @@ use super::https::{HTTPS_PORT, HttpsSide};
 use super::{SlotPhase, SlotState, TailnetSlot, TunnelState};
 use crate::tunnel::Tunnel;
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "slot_inbound_active.rs"]
+mod active;
 #[cfg(test)]
 #[path = "slot_inbound_tests.rs"]
 mod tests;
@@ -19,6 +23,7 @@ mod tests;
 #[derive(Clone)]
 pub struct Inbound {
     pub ports: InboundPorts,
+    pub own_ports: BTreeSet<u16>,
     pub handler: Arc<dyn FlowHandler>,
 }
 
@@ -30,6 +35,7 @@ pub(super) struct Admission {
 
 struct Committed {
     ports: InboundPorts,
+    own_ports: BTreeSet<u16>,
     /// Weak: the handler's runtime holds this slot through its outbound.
     handler: Weak<dyn FlowHandler>,
 }
@@ -50,6 +56,7 @@ impl Admission {
             InboundPorts::default()
         };
         let door = self.https.wanted(tunnel.stack_id(), &ports);
+        let door = door.filter(|door| open && !committed.own_ports.contains(&door.to));
         let mut retired = Retired::default();
         let mut taker = handler;
         if self.https.open != door {
@@ -57,8 +64,7 @@ impl Admission {
             others.tcp.remove(&HTTPS_PORT);
             retired.merge(tunnel.stack.admit_inbound(&others, &taker));
             self.https.open = door.and_then(|door| {
-                let visitors = &self.https.visitors;
-                taker = door.front(&taker, &tunnel.tasks, tunnel.holders(), visitors)?;
+                taker = door.front(&taker, &tunnel.tasks)?;
                 Some(door)
             });
         }
@@ -110,6 +116,7 @@ impl SlotState {
         };
         self.inbound.committed = next.map(|next| Committed {
             ports: next.ports,
+            own_ports: next.own_ports,
             handler: Arc::downgrade(&next.handler),
         });
         retired.merge(self.tunnel_moved(None));
@@ -123,5 +130,13 @@ impl TailnetSlot {
     pub(crate) fn set_inbound(&self, next: Option<Inbound>) {
         let revoked = self.lock_state().commit_inbound(next);
         drop(revoked);
+    }
+
+    pub(crate) fn set_own_ports(&self, own_ports: BTreeSet<u16>) {
+        self.change_https(|state| {
+            if let Some(committed) = &mut state.inbound.committed {
+                committed.own_ports = own_ports;
+            }
+        });
     }
 }

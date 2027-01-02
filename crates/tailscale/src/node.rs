@@ -17,8 +17,8 @@ use crate::data::{self, Data, Inbound};
 use crate::dns::{Connections, resolve};
 use crate::peerapi::{PeerApi, Visitor, is_filtered};
 use crate::types::{
-    ControlCommand, Env, Holders, Install, Installed, LocalReport, NodeConfig, NodeError, NodeView,
-    Peer, Reply, Traffic, WireCommand,
+    ControlCommand, Env, Install, Installed, LocalReport, NodeConfig, NodeError, NodeView, Peer,
+    Reply, Traffic, WireCommand,
 };
 
 /// How long a stopping node goes on telling the control server so. The state it is writing is
@@ -35,7 +35,6 @@ pub struct Node {
     certificate: watch::Receiver<Certificate>,
     link: watch::Sender<u64>,
     install: watch::Receiver<Install>,
-    holders: Holders,
     env: Arc<dyn Env>,
     peer_api: Arc<PeerApi>,
     doh: Arc<Connections>,
@@ -76,7 +75,7 @@ impl Node {
             env: env.clone(),
             view: view_tx,
             install: install_tx,
-            installed: installed_rx.clone(),
+            installed: installed_rx,
             report: report_rx,
             link: link_rx.clone(),
             polling: polling_tx,
@@ -109,7 +108,6 @@ impl Node {
             certificate,
             link,
             install: install_rx,
-            holders: Holders(installed_rx),
             env,
             peer_api: Arc::new(PeerApi::new()),
             doh,
@@ -129,10 +127,6 @@ impl Node {
 
     pub fn certificate(&self) -> watch::Receiver<Certificate> {
         self.certificate.clone()
-    }
-
-    pub fn holders(&self) -> Holders {
-        self.holders.clone()
     }
 
     pub fn link_changed(&self) {

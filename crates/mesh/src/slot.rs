@@ -518,9 +518,6 @@ mod inbound;
 pub(crate) use access::{SlotDeferred, TunnelGenErr};
 pub use inbound::Inbound;
 
-#[path = "slot_visitors.rs"]
-mod visitors;
-
 #[path = "slot_names.rs"]
 mod names;
 pub(crate) use names::NameErr;

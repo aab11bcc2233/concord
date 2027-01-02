@@ -226,7 +226,7 @@ mod claims {
 
 #[cfg(feature = "io")]
 mod control {
-    use std::net::{IpAddr, SocketAddr};
+    use std::net::IpAddr;
     use std::time::Duration;
     use std::{fmt, io};
 
@@ -353,8 +353,6 @@ mod control {
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct MeshHttps {
         pub name: String,
-        /// Whether this device is a user's, whose other devices [`MeshControl::is_same_user`] knows.
-        pub user_owned: bool,
         pub state: MeshHttpsState,
     }
 
@@ -394,10 +392,6 @@ mod control {
 
         /// Without a permit nothing is requested, and HTTPS is closed by the time this returns.
         fn set_https(&self, permit: Option<HttpsPermit>);
-
-        /// Whether the loopback connection from `source` to `target` carries an HTTPS visitor that
-        /// is now another device of this one's own user. False whenever that is not certain.
-        fn is_same_user(&self, source: SocketAddr, target: SocketAddr) -> bool;
     }
 }
 

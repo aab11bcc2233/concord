@@ -10,12 +10,12 @@ use concord_common::{LookupIps, Tasks};
 use concord_platform::Platform;
 use concord_proxy::stack::dns;
 use concord_proxy::stack::{DirectRx, RxReturn, Stack, StackConfig, StackDriver, TAILSCALE_MTU};
-use concord_tailscale::{Certificate, Digest, Holders};
+use concord_tailscale::{Certificate, Digest};
 use hickory_proto::rr::RecordType;
 use tokio::sync::watch;
 
 use super::attempt::GateReject;
-use super::launch::{Attempt, AttemptExit, ManagedNode, NodeSlot};
+use super::launch::{Attempt, AttemptExit, NodeSlot};
 use super::probe::Probes;
 use super::slot::{ExitReason, GenerationEnv, SlotEvent, TailnetSlot, TunnelUpdate};
 use super::tailnet::{Sink, Wanted, listen_peerapi};
@@ -200,10 +200,6 @@ impl Tunnel {
         listen_peerapi(&self.stack, tasks, move |conn, remote| {
             let _ = node.with(|node| node.serve_peerapi(conn, remote));
         });
-    }
-
-    pub(super) fn holders(&self) -> Option<Holders> {
-        self.node().with(ManagedNode::holders).ok().flatten()
     }
 
     pub(super) fn addrs(&self) -> &[IpAddr] {

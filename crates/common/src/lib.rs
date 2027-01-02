@@ -131,8 +131,8 @@ pub use event::{
 };
 #[cfg(feature = "io")]
 pub use flow::{
-    Answer, AnswerGate, Dialed, FlowHandler, IcmpAnswer, Replies, ReplyOut, ReplySource,
-    SocketWatch, SocketWatcher, UdpAssoc, UdpReply, UdpRound, open_udp_assoc,
+    Answer, AnswerGate, FlowHandler, IcmpAnswer, Replies, ReplyOut, ReplySource, SocketWatch,
+    SocketWatcher, UdpAssoc, UdpReply, UdpRound, open_udp_assoc,
 };
 #[cfg(feature = "io")]
 pub use outbound::{

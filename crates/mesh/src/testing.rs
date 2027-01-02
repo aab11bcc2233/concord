@@ -50,7 +50,6 @@ pub(crate) fn digest(json: &str) -> Arc<Digest> {
             extra: list(&dns["extra"], |record| text(&record["name"])),
         },
         cert_name: value["cert_name"].as_str().map(Into::into),
-        user_owned: value["user_owned"] == true,
     })
 }
 

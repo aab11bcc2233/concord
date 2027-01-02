@@ -30,9 +30,6 @@ pub(crate) struct Hostinfo {
     pub(crate) net_info: Option<NetInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) userspace: Option<bool>,
-    /// Set by the control server on a peer that is listed only because it uses a shared device.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) sharee_node: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

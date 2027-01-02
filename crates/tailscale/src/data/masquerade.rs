@@ -180,7 +180,6 @@ mod tests {
             jailed: false,
             wireguard_only: false,
             owner: false,
-            same_user: Vec::new(),
         }
     }
 
