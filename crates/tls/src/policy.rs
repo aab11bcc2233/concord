@@ -112,7 +112,7 @@ impl CertPolicy {
         )
     }
 
-    pub fn algorithms(&self) -> WebPkiSupportedAlgorithms {
+    pub(crate) fn algorithms(&self) -> WebPkiSupportedAlgorithms {
         self.algs
     }
 

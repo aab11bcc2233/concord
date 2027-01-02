@@ -203,11 +203,7 @@ pub(crate) fn build(
         other => vec![Layer::SimpleObfs(ObfsOptions {
             mode: SimpleObfsMode::parse(other)
                 .ok_or_else(|| BuildError::invalid(format!("snell obfs mode error: {other}")))?,
-            host: if opts.obfs_host.is_empty() {
-                "bing.com".to_string()
-            } else {
-                opts.obfs_host.clone()
-            },
+            host: opts.obfs_host.clone(),
             port: opts.port.to_string(),
             clock: ctx.clock.clone(),
         })],

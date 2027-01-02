@@ -160,6 +160,17 @@ async fn a_certificate_is_ordered_once_and_kept_for_the_next_start() {
 }
 
 #[tokio::test]
+async fn an_ephemeral_node_leaves_no_certificate_and_no_key_behind() {
+    let mut bench = Bench::new().await;
+    bench.machine.ephemeral = true;
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    assert!(served(&node).await.certs.is_live());
+    node.stop().await;
+    assert!(!bench.file("").exists());
+}
+
+#[tokio::test]
 async fn a_certificate_that_cannot_be_read_is_no_reason_to_order_another() {
     let bench = Bench::new().await;
     fs::create_dir_all(bench.file(&format!("{NAME}.crt"))).unwrap();
@@ -216,6 +227,37 @@ async fn an_authority_out_of_service_is_left_alone_for_as_long_as_it_asks() {
     assert_eq!(refused.0, MeshHttpsFault::Unreachable);
     let earliest = i64::try_from((asked_at + WAIT).as_millis()).unwrap();
     assert!(refused.1 >= earliest, "{refused:?}");
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_wait_without_end_is_cut_to_a_week() {
+    let bench = Bench::new().await;
+    bench
+        .ca
+        .limit(Some(Duration::from_secs(i64::MAX.unsigned_abs())));
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let refused = failed(&node).await;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let latest = i64::try_from((now + DAY * 7).as_millis()).unwrap();
+    assert!(refused.1 <= latest, "{refused:?}");
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_renewal_put_off_by_the_authority_is_not_asked_for_again_at_once() {
+    let bench = Bench::new().await;
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    served(&node).await;
+    node.stop().await;
+
+    bench.ca.close_for(DAY);
+    bench.set_ahead(DAY * 61);
+    let node = bench.start().await;
+    assert_eq!(failed(&node).await.0, MeshHttpsFault::Unreachable);
+    assert_eq!(bench.ca.requests(), 2);
     node.stop().await;
 }
 

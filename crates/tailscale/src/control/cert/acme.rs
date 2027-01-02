@@ -90,9 +90,10 @@ impl Http {
         Ok(Response::from_parts(head, Full::new(body)))
     }
 
-    /// Whether the authority answered the last request, and not with its rate limit.
+    /// Whether the authority answered the last request, and not with its rate limit or a wait.
     fn turned_down(&self, err: &Error) -> bool {
-        lock(&self.last).status.is_some() && !self.is_limited(err)
+        let Answer { status, wait } = *lock(&self.last);
+        status.is_some() && wait.is_none() && !self.is_limited(err)
     }
 
     fn is_limited(&self, err: &Error) -> bool {

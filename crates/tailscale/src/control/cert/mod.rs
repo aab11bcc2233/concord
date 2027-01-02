@@ -179,9 +179,10 @@ impl CertTask {
         let mut permit = self.access.permit.subscribe();
         let mut install = self.install.clone();
         while self.goal().as_ref() == from {
+            let permitted = permit.borrow().is_some();
             tokio::select! {
                 Ok(()) = permit.changed() => {}
-                Ok(()) = install.changed() => {}
+                Ok(()) = install.changed(), if permitted => {}
                 else => std::future::pending().await,
             }
         }

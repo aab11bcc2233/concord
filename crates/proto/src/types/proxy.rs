@@ -116,6 +116,9 @@ dto! {
         /// Absent lists every name `proxy.groups` lists; unknown names are left out.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub names: Option<Vec<String>>,
+        /// At most this many of the latest results in each history. Absent sends them all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub history: Option<u32>,
     }
 
     pub struct ProxyStates {

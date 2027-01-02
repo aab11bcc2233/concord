@@ -781,12 +781,13 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   name, which the user agreed to make public: every certificate is listed in public logs. `to` is the loopback port, and
   `protected` says that the `certs` directory of the node's state is left out of the system's backups. The core then
   registers with Let's Encrypt, without an email address, proves the name through the control server, keeps the
-  certificate and its keys in `certs`, readable by the owner alone, and renews it. It does none of this without the
+  certificate and its keys in `certs`, readable by the owner alone, and renews it. An `ephemeral` node writes none of
+  them and orders anew each time it starts or HTTPS is permitted again. The core does none of this without the
   call, for another name than the node has now, or with `protected` unset. The permit is not saved: a call without
   `https` withdraws it, and so does a restart. Port 443 opens only while a certificate for that name is in use and `to`
   is among the admitted ports, and an admitted port 443 of the host's stays as it is. The connection is relayed like that
   of any admitted port, after the TLS is taken off, and speaks HTTP/1.1. After a failure the core waits an hour, or as
-  long as the certificate authority asks, before it tries again. `mesh.status` has it in `https`: `offered` says whether
+  long as the certificate authority asks, up to a week, before it tries again. `mesh.status` has it in `https`: `offered` says whether
   the control server offers a certificate for `name`, and `state` is `idle`, `issuing`, `ready` or `failed`, the last
   with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
   `retryAt` in Unix milliseconds, absent when only a new permit brings another try. A profile cannot ask for this.

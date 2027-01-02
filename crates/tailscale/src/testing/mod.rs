@@ -30,12 +30,13 @@ impl Holding {
     /// `held` names a device and the version of the network map it has held `addr` since.
     pub fn set(&self, addr: IpAddr, held: Option<(i64, u64)>) {
         self.0.send_modify(|installed| {
+            let holders = Arc::make_mut(&mut installed.holders);
             match held {
                 Some((id, since)) => {
                     let id = NodeId(id);
-                    installed.holders.insert(addr, Holder { id, since })
+                    holders.insert(addr, Holder { id, since })
                 }
-                None => installed.holders.remove(&addr),
+                None => holders.remove(&addr),
             };
         });
     }

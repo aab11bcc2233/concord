@@ -3236,6 +3236,15 @@
             "type": "string"
           },
           "description": "Absent lists every name `proxy.groups` lists; unknown names are left out."
+        },
+        "history": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "At most this many of the latest results in each history. Absent sends them all."
         }
       }
     },

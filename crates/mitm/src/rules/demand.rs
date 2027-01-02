@@ -17,7 +17,7 @@ use super::Rules;
 use super::resource::AppliedFiles;
 use crate::config::recompile_rules;
 use crate::engine::Core;
-use crate::limits::Pressure;
+use crate::limits::{PRESSURE_NONE, Pressure};
 use crate::regexes::Regexes;
 use crate::script::{Script, Scripts};
 use crate::session::{Activity, ActivityGuard, idle_watch};
@@ -154,15 +154,22 @@ impl Demand {
     }
 
     /// Memory running short ends it only while nothing uses them: a build soon after takes more.
+    /// Short since a connection used them, it has to ease first, or each request would build.
     async fn unused(&self, pressure: &Pressure) {
         let idle = idle_watch(self.in_use.clone(), RULES_IDLE);
         tokio::pin!(idle);
-        tokio::select! {
-            () = &mut idle => return,
-            () = pressure.short() => {}
-        }
-        if !self.in_use.is_idle() {
-            idle.await;
+        loop {
+            tokio::select! {
+                () = &mut idle => return,
+                () = pressure.short() => {}
+            }
+            if self.in_use.is_idle() {
+                return;
+            }
+            tokio::select! {
+                () = &mut idle => return,
+                () = pressure.reaches(|level| level == PRESSURE_NONE) => {}
+            }
         }
     }
 }

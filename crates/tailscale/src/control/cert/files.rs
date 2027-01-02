@@ -70,6 +70,7 @@ impl Pair {
     }
 }
 
+/// An ephemeral node has none: what it orders lasts as long as it is in use.
 #[derive(Clone)]
 pub(super) struct Files {
     config: Arc<NodeConfig>,
@@ -97,6 +98,9 @@ impl Files {
     }
 
     fn kept(&self, file: &str) -> io::Result<Option<Vec<u8>>> {
+        if self.config.ephemeral {
+            return Ok(None);
+        }
         match self.config.home.read(self.directory().join(file)) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -112,6 +116,9 @@ impl Files {
     }
 
     fn put(&self, file: &str, text: &str) -> io::Result<()> {
+        if self.config.ephemeral {
+            return Ok(());
+        }
         let directory = self.directory();
         self.config.home.create_dir_all(&directory)?;
         self.config

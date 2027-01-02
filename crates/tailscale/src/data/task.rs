@@ -115,7 +115,7 @@ struct Wire {
     ids: HashMap<NodeId, PeerId>,
     next_id: u32,
     routes: Routes,
-    holders: HashMap<IpAddr, Holder>,
+    holders: Arc<HashMap<IpAddr, Holder>>,
     filter: Filter,
     masquerade: Masquerade,
     /// As Go counts them, from when the peer came or last changed its key.
@@ -133,7 +133,7 @@ impl Wire {
             ids: HashMap::new(),
             next_id: 0,
             routes: Routes::default(),
-            holders: HashMap::new(),
+            holders: Arc::default(),
             filter: Filter::new(),
             masquerade: Masquerade::default(),
             traffic: HashMap::new(),
@@ -146,14 +146,15 @@ impl Wire {
             self.epoch = install.epoch;
             queues.seal(install.epoch);
             self.filter.clear();
-            self.holders.clear();
+            self.holders = Arc::default();
             self.session = None;
         }
         magic.install(install.map.as_deref(), Instant::now());
         match &install.map {
             Some(map) => {
                 self.install_map(map);
-                self.holders = holders(&map.peers, &self.routes, &self.holders, install.version);
+                let next = holders(&map.peers, &self.routes, &self.holders, install.version);
+                self.holders = Arc::new(next);
             }
             None => {
                 self.session = None;
@@ -161,7 +162,7 @@ impl Wire {
                 self.ids.clear();
                 self.traffic.clear();
                 self.routes = Routes::default();
-                self.holders.clear();
+                self.holders = Arc::default();
             }
         }
     }
@@ -467,7 +468,7 @@ mod tests {
         let holders = tables(&[(1, "100.64.0.9/32")], 1, &Table::new());
         let (told, installed) = watch::channel(Installed {
             version: 1,
-            holders,
+            holders: Arc::new(holders),
         });
         let holders = Holders(installed);
         assert_eq!(holders.holder(ADDR), held(1, 1));

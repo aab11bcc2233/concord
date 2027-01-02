@@ -52,6 +52,7 @@ const PING_INTERVAL: Duration = Duration::from_secs(30);
 const PING_TIMEOUT: Duration = Duration::from_secs(15);
 const STREAM_WINDOW: u32 = 4 << 20;
 const CONNECTION_WINDOW: u32 = 1 << 30;
+const ASKED_WAIT_MAX: Duration = Duration::from_secs(7 * 24 * 3600);
 const RETRY_AFTER_MAX: Duration = Duration::from_secs(3600);
 const RETRY_AFTER_MIN: Duration = Duration::from_secs(5);
 const RETRY_AFTER_JITTER: Duration = Duration::from_secs(5);
@@ -597,13 +598,14 @@ async fn refused(path: &str, response: Response<Incoming>) -> io::Error {
 
 /// The wait a `Retry-After` names, as seconds or as a date.
 pub(super) fn asked_wait(value: &str, now: OffsetDateTime) -> Option<Duration> {
-    match value.parse::<i64>() {
+    let asked = match value.parse::<i64>() {
         Ok(seconds) => u64::try_from(seconds).ok().map(Duration::from_secs),
         Err(_) => {
             let at = OffsetDateTime::parse(value, &Rfc2822).ok()?;
             Duration::try_from(at - now).ok()
         }
-    }
+    };
+    asked.map(|wait| wait.min(ASKED_WAIT_MAX))
 }
 
 fn rate_limit_wait(

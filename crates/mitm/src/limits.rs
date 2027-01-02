@@ -279,7 +279,7 @@ impl Pressure {
         self.reaches(|level| level > PRESSURE_NONE).await;
     }
 
-    async fn reaches(&self, wanted: impl Fn(u8) -> bool) {
+    pub(crate) async fn reaches(&self, wanted: impl Fn(u8) -> bool) {
         loop {
             // Made before the level is read, so that a change in between still wakes it.
             let changed = self.changed.notified();

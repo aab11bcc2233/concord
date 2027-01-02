@@ -59,6 +59,7 @@ impl PublicKeyData for Asked {
 
 struct Order {
     name: String,
+    replaces: Value,
     proven: bool,
     chain: Option<String>,
 }
@@ -112,6 +113,7 @@ impl Order {
         };
         json!({
             "status": status,
+            "replaces": self.replaces,
             "authorizations": [at(&format!("proof/{number}"))],
             "finalize": at(&format!("finalize/{number}")),
             "certificate": self.chain.as_ref().map(|_| at(&format!("certificate/{number}"))),
@@ -139,6 +141,7 @@ impl State {
                     "newNonce": at("nonce"),
                     "newAccount": at("account"),
                     "newOrder": at("order"),
+                    "renewalInfo": at("renewal"),
                 });
                 return answer(StatusCode::OK, directory.to_string());
             }
@@ -187,6 +190,7 @@ impl State {
         let key = &request.certification_request_info.subject_pki;
         let key = Asked(key.subject_public_key.data.to_vec());
         let mut params = CertificateParams::new(vec![name.to_owned()]).expect("a name");
+        params.use_authority_key_identifier_extension = true;
         let now = OffsetDateTime::now_utc();
         params.not_before = now - time::Duration::HOUR;
         params.not_after = now + time::Duration::days(days);
@@ -215,6 +219,7 @@ impl Inner {
         let name = asked["identifiers"][0]["value"].as_str().expect("a name");
         let order = Order {
             name: name.to_owned(),
+            replaces: asked["replaces"].clone(),
             proven: false,
             chain: None,
         };

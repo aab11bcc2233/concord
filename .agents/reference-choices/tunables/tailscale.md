@@ -10,6 +10,7 @@
 | `tailscale::control::connect::PING_TIMEOUT` | 15 s | B | Go 1.27.3 HTTP/2 `PingTimeout` default (`net/http/internal/http2/config.go:65`), which the control client of sing-box's tailscale leaves unset. |
 | `tailscale::control::connect::STREAM_WINDOW` | 4 MiB | B | Go 1.27.3 `transportDefaultStreamFlow` (`net/http/internal/http2/transport.go:50`), which the control client of sing-box's tailscale leaves unset. |
 | `tailscale::control::connect::CONNECTION_WINDOW` | 1 GiB | B | Go 1.27.3 `transportDefaultConnFlow` (`net/http/internal/http2/transport.go:45`), left unset the same way. |
+| `tailscale::control::connect::ASKED_WAIT_MAX` | 168 h | A | The longest period a limit of Let's Encrypt counts over, "New Certificates per Exact Set of Identifiers" (https://letsencrypt.org/docs/rate-limits/). |
 | `tailscale::control::connect::RETRY_AFTER_MAX` | 3600 s | B | sing-box's tailscale 1.106.3 ignores a `Retry-After` above `time.Hour` (`control/controlclient/direct.go:625`). |
 | `tailscale::control::connect::RETRY_AFTER_MIN`, `tailscale::control::connect::RETRY_AFTER_JITTER` | 5 s | B | Without a usable `Retry-After`, sing-box's tailscale 1.106.3 waits 5 s plus a random time under 5 s (`control/controlclient/direct.go:626`). |
 | `tailscale::control::feed::BACKOFF_STEP` | 10 ms | B | sing-box's tailscale 1.106.3 `defaultInitialBackoff` (`util/backoff/backoff.go:39`). |

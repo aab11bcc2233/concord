@@ -152,7 +152,7 @@ pub(crate) struct Install {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Installed {
     pub(crate) version: u64,
-    pub(crate) holders: HashMap<IpAddr, Holder>,
+    pub(crate) holders: Arc<HashMap<IpAddr, Holder>>,
 }
 
 /// Equal to an earlier one of its address only if the same device has kept the address since.
