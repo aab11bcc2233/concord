@@ -366,4 +366,49 @@ mod tests {
         drop(keeper);
         assert!(!exists(), "the interface outlived its keeper");
     }
+
+    fn persistent(name: &str, flags: &[&str]) -> TunOptions {
+        let made = Command::new("ip")
+            .args(["tuntap", "add", "dev", name, "mode", "tun"])
+            .args(flags)
+            .status();
+        assert!(
+            made.is_ok_and(|status| status.success()),
+            "ip did not make {name}"
+        );
+        TunOptions {
+            device: Some(name.to_owned()),
+            ..TunOptions::default()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs root in a network namespace of its own; creates a TUN interface"]
+    async fn a_persistent_device_made_without_multi_queue_runs_on_one_queue() {
+        let device = TunDevice::create(&persistent("concord-one", &[])).unwrap();
+        assert!(device.offload.vnet, "opened without offload");
+        assert_eq!(device.offload.queues, 1);
+        assert_eq!(device.into_queues().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs root in a network namespace of its own; creates a TUN interface"]
+    async fn a_persistent_device_made_with_multi_queue_keeps_its_queues() {
+        let device = TunDevice::create(&persistent("concord-many", &["multi_queue"])).unwrap();
+        assert!(device.offload.vnet, "opened without offload");
+        assert_eq!(device.offload.queues, 2);
+        assert_eq!(device.into_queues().len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "needs root in a network namespace of its own; creates a TUN interface"]
+    async fn a_persistent_device_opens_again_with_the_addresses_it_kept() {
+        let options = TunOptions {
+            inet4_address: vec![crate::Prefix::parse("198.18.0.1/30").unwrap()],
+            inet6_address: vec![crate::Prefix::parse("fdfe:dcba:9876::1/126").unwrap()],
+            ..persistent("concord-again", &[])
+        };
+        drop(TunDevice::create(&options).unwrap());
+        TunDevice::create(&options).unwrap();
+    }
 }
