@@ -135,6 +135,7 @@ pub(in crate::mitm::module) fn read_legacy(
             pattern: pattern.clone(),
             conditions: HeadConditionsDef::default(),
             action,
+            any_size: true,
         }))
     };
     Ok(match verb {
@@ -414,7 +415,7 @@ pub(in crate::mitm::module) fn legacy_script(
 }
 
 fn named_arguments<'a>(raw: &str, arguments: &Arguments<'a>) -> Option<Vec<&'a ArgumentDef>> {
-    let (_, _, params) = split_script_line(raw).ok()?;
+    let (_, _, params, _) = split_script_line(raw).ok()?;
     let text = params.get("argument")?.trim();
     let names: Vec<&str> =
         if let Some(list) = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {

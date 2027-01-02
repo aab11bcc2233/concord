@@ -237,6 +237,7 @@ fn body_rewrite(line: &str) -> Result<Option<Out>, Refusal> {
         pattern: pattern.to_string(),
         conditions: HeadConditionsDef::default(),
         action,
+        any_size: false,
     }))))
 }
 

@@ -3062,7 +3062,7 @@ async fn mitm_starts_on_its_default_limits_and_rejects_invalid_ones() {
         script_memory: 480 << 20,
         capture_entries: 2000,
         capture_bytes: 64 << 20,
-        script_body: 80 << 20,
+        unsized_body: 10 << 20,
     };
     assert_eq!(mitm.engine().unwrap().core.config.limits, expected);
 

@@ -632,7 +632,7 @@ impl<'a> Reader<'a> {
             return;
         }
         let declared = match split_script_line(line) {
-            Ok((_, kind, _)) => ScriptKind::from_name(&kind).is_some() || kind.contains('{'),
+            Ok((_, kind, ..)) => ScriptKind::from_name(&kind).is_some() || kind.contains('{'),
             Err(_) => line.contains('{'),
         };
         if declared {
@@ -642,8 +642,8 @@ impl<'a> Reader<'a> {
 
     fn read_script(&mut self, line: &str, raw: &str, number: u32) {
         let mut legacy = false;
-        if let Ok((_, kind, params)) = split_script_line(line) {
-            legacy = !params.contains_key("type");
+        if let Ok((_, kind, params, is_loon)) = split_script_line(line) {
+            legacy = is_loon;
             let param = |key: &str| params.get(key).map(String::as_str);
             let off = |key: &str| param(key).is_some_and(|on| on.eq_ignore_ascii_case("false"));
             let refused = match kind.as_str() {

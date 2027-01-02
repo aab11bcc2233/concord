@@ -71,14 +71,12 @@ const IOS_CONN_CAPACITY: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 const IOS_STREAM_WINDOW: NonZeroU32 = NonZeroU32::new(1 << 20).unwrap();
 const IOS_CONNECTION_WINDOW: NonZeroU32 = NonZeroU32::new(4 << 20).unwrap();
 const IOS_MITM_BODY: i64 = 1 << 20;
-const IOS_MITM_BODIES: i64 = 2 * IOS_MITM_BODY;
 const IOS_MITM_CERTIFICATES: usize = 128;
 const IOS_MITM_SESSIONS: usize = 256;
 const IOS_MITM_SCRIPTS: usize = 1;
-const IOS_MITM_SCRIPT_HEAP: u64 = 12 * IOS_MITM_BODY as u64;
 const IOS_MITM_CAPTURE_ENTRIES: usize = 500;
 const IOS_MITM_CAPTURE_BYTES: i64 = 2 << 20;
-const IOS_MITM_STORE: usize = 1 << 20;
+const IOS_MITM_STORE: usize = 4 << 20;
 const IOS_MITM_STREAM_WINDOW: u32 = 512 << 10;
 const IOS_MITM_CONNECTION_WINDOW: u32 = 1 << 20;
 const IOS_MITM_HTTP1_BUFFER: usize = 64 << 10;
@@ -211,14 +209,15 @@ fn ios_mitm() -> Option<HostCeilings> {
     Some(HostCeilings {
         limits: MitmLimits {
             max_body_size: IOS_MITM_BODY,
-            body_buffer: IOS_MITM_BODIES,
+            // The memory left decides before these three do.
+            unsized_body: i64::MAX,
+            body_buffer: i64::MAX,
+            script_memory: IOS_MEMORY_LIMIT.get(),
             certificate_cache: IOS_MITM_CERTIFICATES,
             max_sessions: IOS_MITM_SESSIONS,
             script_concurrency: IOS_MITM_SCRIPTS,
-            script_memory: IOS_MITM_SCRIPT_HEAP,
             capture_entries: IOS_MITM_CAPTURE_ENTRIES,
             capture_bytes: IOS_MITM_CAPTURE_BYTES,
-            script_body: IOS_MITM_BODY,
         },
         store: IOS_MITM_STORE,
         module: concord_config::mitm::module::ModuleLimit::of(Platform::Ios),
@@ -279,7 +278,8 @@ mod tests {
         assert!(resources.memory.is_some());
         assert!(resources.reclaims_memory);
         assert_eq!(resources.mitm, ios_mitm());
-        assert!(resources.mitm.is_some());
+        let mitm = resources.mitm.unwrap();
+        assert_eq!((mitm.limits.max_body_size, mitm.store), (1 << 20, 4 << 20));
         let lines = |of: &ResourceProfile| {
             let lines = crate::oom::HostBudget::new(of.memory?).lines();
             Some((lines.armed, lines.trigger))

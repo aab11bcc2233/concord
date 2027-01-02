@@ -311,6 +311,7 @@ pub struct Script {
     pub body_mode: ScriptBodyMode,
     pub full_header: bool,
     pub max_size: i64,
+    pub any_size: bool,
     pub cronexp: String,
     pub(crate) cron: Option<CronSchedule>,
     pub event: String,
@@ -445,9 +446,10 @@ impl Script {
     /// what all bodies share; -1 takes all of it.
     pub(crate) fn body_limit(&self, limits: &Limits) -> i64 {
         match self.max_size {
+            0 if self.any_size => limits.unsized_body,
             0 => limits.max_body_size,
-            -1 => limits.script_body,
-            size => size.min(limits.script_body),
+            -1 => limits.body_buffer,
+            size => size.min(limits.body_buffer),
         }
     }
 }
@@ -505,6 +507,7 @@ impl<'a> CheckedScript<'a> {
             body_mode: def.body_mode,
             full_header: def.full_header,
             max_size: def.max_size,
+            any_size: def.any_size,
             cronexp: def.cronexp.clone(),
             cron: self.cron,
             event: def.event.clone(),
@@ -671,6 +674,7 @@ mod tests {
                     requires_body: true,
                     max_size: -1,
                     argument: Some(serde_json::json!({"on": true})),
+                    timeout: Duration::from_secs(20),
                     ..Want::default()
                 },
             ),
@@ -679,6 +683,7 @@ mod tests {
                 Want {
                     name: "a.js",
                     kind: ScriptKind::HttpRequest,
+                    timeout: Duration::from_secs(20),
                     ..Want::default()
                 },
             ),
@@ -717,6 +722,7 @@ mod tests {
                     name: "Loon net",
                     kind: ScriptKind::Event,
                     event: EVENT_NETWORK_CHANGED,
+                    timeout: Duration::from_secs(300),
                     ..Want::default()
                 },
             ),
@@ -726,6 +732,7 @@ mod tests {
                     name: "a.js",
                     kind: ScriptKind::Event,
                     event: EVENT_ENGINE_STARTED,
+                    timeout: Duration::from_secs(300),
                     ..Want::default()
                 },
             ),
@@ -743,6 +750,7 @@ mod tests {
                 Want {
                     name: "Node info",
                     kind: ScriptKind::Generic,
+                    timeout: Duration::from_secs(300),
                     ..Want::default()
                 },
             ),
@@ -793,20 +801,26 @@ mod tests {
         let limits = Limits {
             max_body_size: 4 << 20,
             body_buffer: 32 << 20,
-            script_body: 32 << 20,
+            unsized_body: 16 << 20,
             ..Limits::defaults()
         };
         let limit = |size: &str| {
             let line =
                 format!("S = type=http-response,pattern=a,requires-body=1,{size}script-path=a.js");
-            let (script, _) = parse_script(&line, &resources, &host).unwrap();
-            script.body_limit(&limits)
+            let (mut script, _) = parse_script(&line, &resources, &host).unwrap();
+            let sized = script.body_limit(&limits);
+            script.any_size = true;
+            (sized, script.body_limit(&limits))
         };
-        assert_eq!(limit(""), 4 << 20);
-        assert_eq!(limit("max-size=1024,"), 1024);
-        assert_eq!(limit("max-size=20000000,"), 20_000_000);
-        assert_eq!(limit("max-size=99999999,"), 32 << 20);
-        assert_eq!(limit("max-size=-1,"), 32 << 20);
+        assert_eq!(limit(""), (4 << 20, 16 << 20));
+        for (size, most) in [
+            ("max-size=1024,", 1024),
+            ("max-size=20000000,", 20_000_000),
+            ("max-size=99999999,", 32 << 20),
+            ("max-size=-1,", 32 << 20),
+        ] {
+            assert_eq!(limit(size), (most, most), "{size}");
+        }
     }
 
     #[test]

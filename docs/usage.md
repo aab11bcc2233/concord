@@ -238,10 +238,11 @@ encoding Concord does not decode, is only an `info` line and not in the capture,
 
 Fixed MITM script and UI product limits across both platforms:
 
-- Persistent script store total cap (`$persistentStore`): `8 MiB` of live keys and values, `1 MiB` in an iOS packet tunnel; the JSON file that holds them can be larger.
-- Persistent script store per-value cap (`$persistentStore.write`): `4 MiB` on both desktop and Android; in an iOS packet tunnel a value has to fit the `1 MiB` of the whole store (Surge documents `4 MB` on iOS and `32 MB` on Mac).
-- Maximum per-request/response script timeout: `60 s` (default `5 s`).
+- Persistent script store total cap (`$persistentStore`): `8 MiB` of live keys and values, `4 MiB` in an iOS packet tunnel; the JSON file that holds them can be larger.
+- Persistent script store per-value cap (`$persistentStore.write`): `4 MiB` on every platform; in an iOS packet tunnel that is also the cap of the whole store (Surge documents `4 MB` on iOS and `32 MB` on Mac).
+- Maximum per-request/response script timeout: `60 s`.
 - Maximum cron/event/generic task script timeout: `3600 s`.
+- Script timeout where a line sets none: `5 s`; `20 s` for a request or response script in Loon's syntax and `300 s` for a task, `10 s` and `300 s` in Quantumult X's.
 - Maximum `console.log` lines retained for manual script run output: `200`.
 
 Body buffering and jq:
@@ -272,29 +273,31 @@ Fixed MITM certificate and connection limits:
 
 The system ends a Packet Tunnel extension at 50 MiB, so decryption, rewrites and scripts run there with less. A value
 under `mitm.limits` may lower a limit and never raises it: a higher one is held to the limit, with a warning that names
-the field.
+the field. A body, a script's heap and the buffer bodies share have no fixed limit of their own: the memory left decides.
 
 | Limit | iOS | Past it |
 | --- | --- | --- |
-| `max-body-size`, and the `max-size` of a script line | `1 MiB` | The body passes on as it came |
-| `body-buffer` | `2 MiB` | The body passes on as it came |
+| `max-body-size`, for a line that names no size | `1 MiB` | The body passes on as it came |
+| The `max-size` of a script line, and a body for a line in Loon's or Quantumult X's syntax | An eighth of the memory left below 46 MiB | The body passes on as it came |
 | `script-concurrency`, shared with jq | `1` | A script or jq rewrite waits its turn, within its own time limit |
-| `script-memory` | `12 MiB` | The script fails and the message passes on as it came |
+| `script-memory` | The memory left below 46 MiB | The script fails and the message passes on as it came |
 | `max-sessions` | `256` | The connection is relayed undecrypted |
 | `certificate-cache` | `128` | The certificate is signed again |
 | `capture-entries`, `capture-bytes` | `500`, `2 MiB` | The oldest records go |
-| `$persistentStore` | `1 MiB` | The write fails |
+| `$persistentStore` | `4 MiB` | The write fails |
 | Upstream HTTP/2 receive window, for each stream and connection | `512 KiB`, `1 MiB` | The server waits |
 | An HTTP/1.1 connection's read and its write buffer, and so the header of a message | `64 KiB` | The sender waits; a request whose header, or whose answer's, does not fit can fail, and does from twice that on |
 | An app's HTTP/2 connection: receive window for each stream and for all, streams at once, unsent answer for each stream | `128 KiB`, `512 KiB`, `32`, `128 KiB` | The app or the server waits |
 
-A script given a body gets at most the memory left below 46 MiB, and a jq rewrite runs only while the estimate of what
-it needs stays below that; where it does not suffice the message passes on as it came, and the work is reported as left
-undone for want of memory. A script given no body always gets at least 4 MiB. Never held back for memory are `SCRIPT`
-rules, `dns` scripts and, on a decrypted connection, rules that reject, redirect or answer without reading a body; the
-scripts among them still wait for the one slot, and a `SCRIPT` rule that gets none within its `timeout`, because a long
-`cron` script holds it, does not match. A body over a limit is logged as a warning here and listed in the capture as
-well.
+The memory left is looked at once before a body is read: at most an eighth of it is read, whatever size the line
+allows, and a larger body passes on as it came. A script then gets what is left once its body is read, and a jq
+rewrite runs only while the estimate of what it needs stays below that; where it does not suffice the message passes
+on as it came, and the work is reported as left undone for want of memory. These are estimates: several large bodies
+at once can still take the extension to 46 MiB, where Concord closes its connections. A script given no body always
+gets at least 4 MiB. Never held back for memory are `SCRIPT` rules, `dns` scripts and, on a decrypted connection,
+rules that reject, redirect or answer without reading a body; the scripts among them still wait for the one slot, and
+a `SCRIPT` rule that gets none within its `timeout`, because a long `cron` script holds it, does not match. A body
+over a limit is logged as a warning here and listed in the capture as well.
 
 The rules that act on requests are compiled and checked in full when a profile is applied, and stay in memory while the
 connections MITM serves, decrypted or plain HTTP, use them. They go 60 s after the last connection that had a request

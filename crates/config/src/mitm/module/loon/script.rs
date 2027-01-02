@@ -84,8 +84,6 @@ pub(super) fn read(
     }
     cursor.expect(")")?;
     let http = !def.kind.is_task();
-    // Loon's defaults (its script docs, on the fields a script takes).
-    def.timeout = Some(if http { 20.0 } else { 300.0 });
     let mut left_out = Vec::new();
     if cursor.word("with") && !options(cursor, scope, &mut def, http, &mut left_out)? {
         return Ok(None);
@@ -93,6 +91,7 @@ pub(super) fn read(
     if !cursor.done() {
         return Err(unreadable("unexpected text after the script"));
     }
+    def.set_loon_defaults();
     let mut out = vec![Out::Script(def.named())];
     out.extend(left_out.into_iter().map(Out::Without));
     Ok(Some(out))
@@ -158,7 +157,7 @@ fn options(
                 literal(&value)?;
             }
             "timeout" => match timeout(scope, &value) {
-                Ok(seconds) => def.timeout = seconds.or(def.timeout),
+                Ok(seconds) => def.timeout = seconds,
                 Err(refusal) => left_out.push(refusal),
             },
             "requires_body" | "binary_body_mode" if http => {

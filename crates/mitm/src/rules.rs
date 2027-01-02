@@ -95,6 +95,7 @@ pub struct BodyRewrite {
     pattern: Pattern,
     conditions: HeadConditions,
     action: BodyAction,
+    pub(crate) any_size: bool,
     /// The module whose line it is; none for the profile's own.
     pub(crate) module: Option<Arc<str>>,
 }
@@ -299,6 +300,7 @@ pub(crate) fn compile_body_rewrite(
         pattern: Pattern::new(&def.pattern, regexes)?,
         conditions: HeadConditions::compile(&def.conditions, regexes)?,
         action,
+        any_size: def.any_size,
         module: None,
     })
 }

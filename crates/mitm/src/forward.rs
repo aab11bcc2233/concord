@@ -215,6 +215,7 @@ impl Session {
             Ok(false)
         };
         let length = body.length();
+        let limit = self.core.shared.room.body_limit(limit);
         let most = u64::try_from(limit).unwrap_or(0);
         let Some(coding) = Coding::for_body(headers, length, most) else {
             return undone(Shortage::Size);
@@ -294,7 +295,6 @@ impl Session {
         if plan.headers.is_empty() && plan.bodies.is_empty() && plan.scripts.is_empty() {
             return Ok(());
         }
-        let max_body = self.core.config.limits.max_body_size;
         let host = &sent.url.host;
         let (header_rules, body_rules, script) = {
             let request = || {
@@ -329,8 +329,13 @@ impl Session {
         {
             let record = (&target.cap, PHASE_RESPONSE);
             let headers = &mut head.headers;
+            let limits = &self.core.config.limits;
+            let limit = match body_rules.iter().any(|rule| rule.any_size) {
+                true => limits.unsized_body,
+                false => limits.max_body_size,
+            };
             if self
-                .rewrite_whole(headers, body, body_rules, max_body, record, host)
+                .rewrite_whole(headers, body, body_rules, limit, record, host)
                 .await?
             {
                 tracing::info!("[MITM] rewrite a response body from {host}");

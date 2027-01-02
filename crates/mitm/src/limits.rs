@@ -46,6 +46,8 @@ pub enum LimitError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     pub max_body_size: i64,
+    /// On a body for a line of a format that sets no size limit.
+    pub unsized_body: i64,
     pub body_buffer: i64,
     pub certificate_cache: usize,
     pub max_sessions: usize,
@@ -53,7 +55,6 @@ pub struct Limits {
     pub script_memory: u64,
     pub capture_entries: usize,
     pub capture_bytes: i64,
-    pub script_body: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +152,7 @@ impl Limits {
         let c = DEFAULT_SCRIPT_CONCURRENCY;
         Limits {
             max_body_size: DEFAULT_MAX_BODY_SIZE,
+            unsized_body: DEFAULT_MAX_BODY_SIZE,
             body_buffer: BODY_PERMITS_PER_SCRIPT * c * DEFAULT_MAX_BODY_SIZE,
             certificate_cache: DEFAULT_CERTIFICATE_CACHE as usize,
             max_sessions: 0,
@@ -158,7 +160,6 @@ impl Limits {
             script_memory: (SCRIPT_HEAP_PER_BODY * c * DEFAULT_MAX_BODY_SIZE) as u64,
             capture_entries: DEFAULT_CAPTURE_ENTRIES as usize,
             capture_bytes: DEFAULT_CAPTURE_BYTES,
-            script_body: BODY_PERMITS_PER_SCRIPT * c * DEFAULT_MAX_BODY_SIZE,
         }
     }
 }
@@ -182,7 +183,10 @@ pub fn resolve_limits(
     };
     let (raw, lowered) = host.hold(raw);
     let mut limits = resolve_written(raw)?;
-    limits.script_body = limits.script_body.min(host.limits.script_body);
+    // A section that sets a smaller size than the host's means it for every format.
+    if limits.max_body_size == host.limits.max_body_size {
+        limits.unsized_body = limits.body_buffer.min(host.limits.unsized_body);
+    }
     Ok((limits, lowered))
 }
 
@@ -230,6 +234,7 @@ fn resolve_written(raw: RawLimits) -> Result<Limits, LimitError> {
 
     Ok(Limits {
         max_body_size,
+        unsized_body: max_body_size,
         body_buffer,
         certificate_cache,
         max_sessions,
@@ -237,7 +242,6 @@ fn resolve_written(raw: RawLimits) -> Result<Limits, LimitError> {
         script_memory,
         capture_entries,
         capture_bytes,
-        script_body: body_buffer,
     })
 }
 

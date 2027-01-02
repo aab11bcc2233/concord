@@ -43,7 +43,9 @@ impl fmt::Display for Shortage {
         f.write_str(match self {
             Shortage::Memory => "it needs more memory than is left",
             Shortage::Bodies => "the bodies being worked on fill the buffer",
-            Shortage::Size => "the body is too large to work on, or in an encoding not read here",
+            Shortage::Size => {
+                "the body is over its size limit or what the memory left allows, or in an encoding not read here"
+            }
             Shortage::Encoding => "the body does not decode as its Content-Encoding says",
             Shortage::Depth => "what it gave is nested too deep",
             Shortage::Rewrite => "a rewrite of the body before it was left undone",
@@ -140,6 +142,14 @@ impl Room {
         self.gauge.as_ref()?.left()
     }
 
+    /// The most of a body to read of the `limit` its line sets, asked once before reading it. It
+    /// leaves room for another one as large; what takes more is left to the host's watchdog.
+    pub(crate) fn body_limit(&self, limit: i64) -> i64 {
+        self.left().map_or(limit, |left| {
+            limit.min(i64::try_from(left / (2 * BODY_COPIES as u64)).unwrap_or(i64::MAX))
+        })
+    }
+
     pub(crate) fn alert(&self) {
         if let Some(gauge) = &self.gauge {
             gauge.pressure_with(0);
@@ -187,13 +197,15 @@ pub(crate) fn fits(left: Option<u64>, bytes: usize) -> bool {
     left.is_none_or(|left| bytes as u64 <= left)
 }
 
-pub(crate) fn script_heap(left: Option<u64>, has_body: bool, slot: u64) -> Option<u64> {
-    let left = match left {
-        None => slot,
-        Some(left) if has_body => left,
-        Some(left) => left.max(SCRIPT_BASE),
+/// The heap of a run over a body of `body` bytes, less the copy of it the run may return. `None`
+/// when none is left.
+pub(crate) fn script_heap(left: Option<u64>, body: usize, slot: u64) -> Option<u64> {
+    let heap = match (left, body) {
+        (None, _) => slot,
+        (Some(left), 0) => left.max(SCRIPT_BASE),
+        (Some(left), body) => left.saturating_sub(body as u64),
     };
-    (left > 0).then(|| left.min(slot))
+    (heap > 0).then(|| heap.min(slot))
 }
 
 pub(crate) fn rewrites(rules: &[Arc<BodyRewrite>]) -> String {
@@ -260,18 +272,5 @@ mod tests {
         room.tell(Shortage::Size, "script Video", "a.test");
         drop(guard);
         assert!(lock(&warnings).is_empty());
-    }
-
-    #[test]
-    fn a_script_with_a_body_gets_what_is_left_and_one_without_always_runs() {
-        const MIB: u64 = 1 << 20;
-        let slot = 12 * MIB;
-        let heap = |left: u64, has_body| script_heap(Some(left * MIB), has_body, slot);
-        assert_eq!(heap(23, true), Some(slot));
-        assert_eq!(heap(3, true), Some(3 * MIB));
-        assert_eq!(heap(0, true), None);
-        assert_eq!(heap(0, false), Some(SCRIPT_BASE));
-        assert_eq!(heap(23, false), Some(slot));
-        assert_eq!(script_heap(None, true, slot), Some(slot));
     }
 }

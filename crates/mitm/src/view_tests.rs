@@ -30,6 +30,7 @@ fn env() -> (tempfile::TempDir, ParseEnv) {
             scripts,
             ceilings: None,
             reclaims_memory: false,
+            room: crate::shortage::Room::new(None),
             regexes: Default::default(),
         },
     )
@@ -223,7 +224,7 @@ fn each_list_reads_as_its_view() {
                 LineView::Script(ScriptView {
                     pattern: Some(r"^https://a\.test/x".into()),
                     requires_body: true,
-                    ..script("b", ScriptViewKind::HttpResponse, "b.js", 5000)
+                    ..script("b", ScriptViewKind::HttpResponse, "b.js", 20000)
                 }),
             ],
         ),

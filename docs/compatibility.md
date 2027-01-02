@@ -981,7 +981,10 @@ unpaired surrogate in what a script returns goes as U+FFFD. With `full-header-mo
 per value, grouped by name in the order each name's values came, `$response.trailers` likewise, and `$done` takes
 `headers` and `trailers` in either form.
 A script reads a body up to `limits.max-body-size` unless its line sets `max-size`, which may reach up to
-`limits.body-buffer`, the memory all bodies share; `max-size=-1` takes all of it, where Surge sets no limit. A body
+`limits.body-buffer`, the memory all bodies share; `max-size=-1` takes all of it, where Surge sets no limit. On iOS
+`max-size` may be any size, and a body for a Loon or Quantumult X line has no limit, as far as the memory left allows
+(`docs/usage.md`, MITM In An iOS Packet Tunnel). A script line with no `timeout` runs for 5 s, as in Surge; one
+in Loon's syntax for 20 s on a message and 300 s as a task, and one in Quantumult X's for 10 s and 300 s. A body
 over its script's limit passes on as it came, the script unrun. A script reads a gzip or deflate body decoded, deflate
 with or without its zlib wrapper; a body that does not decode passes on as it came, the script unrun. If the script
 leaves the body as it is, returning none or the same bytes, the message goes on compressed as it came; a body it
@@ -1047,8 +1050,7 @@ A Quantumult X snippet reads with or without its `[rewrite_local]`, `[filter_loc
 headers. Every rewrite type of its sample.conf is read; `request-header` and `response-header` rewrite the whole head
 and `echo-response` sends a file the host fetches, with the type and headers written before it. A filter's
 `force-cellular`, `multi-interface` and `via-interface` are dropped, as Concord does not pick interfaces. A task has
-no time limit in Quantumult X and gets Concord's longest, 60 s; one with `require-devices` is left out as
-`requirement`. `skip_src_ip` leaves those clients out of decryption; `skip_dst_ip`, which needs the address a host
+no time limit in Quantumult X and gets 300 s; one with `require-devices` is left out as `requirement`. `skip_src_ip` leaves those clients out of decryption; `skip_dst_ip`, which needs the address a host
 resolves to, is left out as `setting`. Surge's rules (`DOMAIN, a.test, reject`) and its rejecting
 rewrites (`pattern - reject`) are read in a snippet too, as Surge's `[Header Rewrite]` reads `request-header` and
 `response-header` lines written Quantumult X's way. `[rewrite_remote]` and `[filter_remote]` name files the host fetches itself.

@@ -83,6 +83,7 @@ fn corpus_rules(resources: &Path) -> Arc<Rules> {
         scripts: Arc::new(ScriptHost::default()),
         ceilings: None,
         reclaims_memory: false,
+        room: crate::shortage::Room::new(None),
         regexes: Arc::default(),
     };
     let started = Instant::now();

@@ -312,9 +312,10 @@ impl Session {
             return None;
         }
         let limit = script.body_limit(&self.core.config.limits);
-        let most = u64::try_from(limit).unwrap_or(0);
         match &mut body.state {
             BodyState::Open(source) => {
+                let limit = self.core.shared.room.body_limit(limit);
+                let most = u64::try_from(limit).unwrap_or(0);
                 let length = source.length;
                 let Some(coding) = Coding::for_body(headers, length, most) else {
                     skip(Shortage::Size);
@@ -334,7 +335,7 @@ impl Session {
                     Err(err) => body.set_stream(failing(err), None),
                 }
             }
-            BodyState::Whole(whole) if whole.content.bytes().len() as u64 > most => {
+            BodyState::Whole(whole) if whole.content.bytes().len() as i64 > limit => {
                 skip(Shortage::Size);
                 return None;
             }

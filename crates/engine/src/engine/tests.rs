@@ -155,7 +155,7 @@ async fn every_host_runs_an_enabled_section_and_says_so() {
         assert!(engine.capabilities().features.mitm);
         let mitm = engine.mitm.current_mitm().unwrap();
         let budgets = mitm.memory_usage(true).unwrap().budgets.unwrap();
-        let held = (budgets.body_bytes.1, budgets.quick_js_slots.1) == (2 << 20, 1);
+        let held = (budgets.body_bytes.1, budgets.quick_js_slots.1) == (i64::MAX as u64, 1);
         assert_eq!(held, lowered == 1, "{budgets:?}");
         assert_eq!(engine.load_context().mitm, own.mitm);
         let section = serde_json::json!({"limits": {"max-body-size": 8 << 20}});

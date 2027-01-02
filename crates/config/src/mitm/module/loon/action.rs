@@ -430,6 +430,7 @@ impl Action<'_> {
             pattern: self.matched.url.clone(),
             conditions: self.conditions(),
             action,
+            any_size: true,
         }))
     }
 

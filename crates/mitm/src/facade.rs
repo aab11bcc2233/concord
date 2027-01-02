@@ -353,6 +353,7 @@ impl Mitm {
             scripts: self.shared.scripts.clone(),
             ceilings: self.ceilings,
             reclaims_memory: self.reclaims_memory,
+            room: self.shared.room.clone(),
             regexes: self.shared.regexes.section(),
         }
     }

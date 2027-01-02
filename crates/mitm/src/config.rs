@@ -22,6 +22,7 @@ use crate::rules::{
     compile_url_rewrite,
 };
 use crate::script::{CheckedScript, Matching, NewPrograms, ScriptHost, Scripts};
+use crate::shortage::{Room, script_heap};
 use crate::sources::{SourceList, sources_view};
 use crate::view::LineView;
 
@@ -31,6 +32,7 @@ pub struct ParseEnv {
     pub ceilings: Option<HostCeilings>,
     /// See [crate::MitmEnv::reclaims_memory].
     pub reclaims_memory: bool,
+    pub(crate) room: Arc<Room>,
     pub(crate) regexes: Arc<Regexes>,
 }
 
@@ -531,12 +533,14 @@ impl PreparedCandidate {
             config.limits.script_memory as usize,
             config.limits.script_concurrency,
         );
+        let compile_heap = script_heap(env.room.left(), 0, compile_slot as u64)
+            .map_or(compile_slot, |heap| heap as usize);
         let mut errors = Vec::new();
         let mut newly_compiled = NewPrograms::new();
         let (rules, script_lines, resources) = config.add_lines(
             &def,
             env,
-            compile_slot,
+            compile_heap,
             prepared,
             &mut newly_compiled,
             &mut |key, index, text, origin, read| {
@@ -641,6 +645,7 @@ mod tests {
             scripts: Arc::new(ScriptHost::default()),
             ceilings: None,
             reclaims_memory: false,
+            room: Room::new(None),
             regexes: Arc::default(),
         };
         (home, env)

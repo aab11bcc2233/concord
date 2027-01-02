@@ -62,6 +62,8 @@ pub struct BodyRewriteDef {
     pub pattern: String,
     pub conditions: HeadConditionsDef,
     pub action: BodyActionDef,
+    /// The line's format sets a body no size limit.
+    pub any_size: bool,
 }
 
 /// Where a `map-local` answer's body comes from: the line's `data` as text, a decoded
@@ -311,6 +313,7 @@ pub fn parse_body_rewrite(line: &str) -> Result<BodyRewriteDef, LineError> {
             pattern,
             conditions,
             action: BodyActionDef::Jq(expression.to_string()),
+            any_size: false,
         });
     }
     let fields = split_fields(line)?;
@@ -349,6 +352,7 @@ pub fn parse_body_rewrite(line: &str) -> Result<BodyRewriteDef, LineError> {
         pattern: checked(&fields, 1)?,
         conditions,
         action: BodyActionDef::Replace(replacements),
+        any_size: false,
     })
 }
 

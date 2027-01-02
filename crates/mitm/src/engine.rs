@@ -404,9 +404,9 @@ impl Core {
             return Err(Unrun::Short(Shortage::Turn));
         };
         invocation.kind = script.kind;
-        let has_body = invocation.body().is_some_and(|body| !body.is_empty());
+        let body = invocation.body().map_or(0, bytes::Bytes::len);
         let left = self.shared.room.left();
-        let Some(heap) = shortage::script_heap(left, has_body, slot.memory_limit()) else {
+        let Some(heap) = shortage::script_heap(left, body, slot.memory_limit()) else {
             return Err(Unrun::Short(Shortage::Memory));
         };
         invocation.name.clone_from(&script.name);

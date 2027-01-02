@@ -17,6 +17,7 @@ use crate::capture::BodyPart;
 use crate::limits::HostCeilings;
 use crate::script::testkit::{Behavior, FakeProgram, FakeRuntime, granted_program, sync_program};
 use crate::script::{ScriptResponse, ScriptResult};
+use crate::shortage::{Room, script_heap};
 use crate::testing::{
     Client, FakeGauge, Rig, Service, TestServer, Wire, capture_warnings, decrypting, echo,
     rig_within, start_server, start_service, with_ca,
@@ -90,7 +91,11 @@ fn small_before(server: TestServer, ceilings: HostCeilings, memory: u64) -> Smal
 
 /// What is left of the host's memory.
 const FULL: u64 = 0;
+/// Room to read the few bytes `echo` answers with, and none to parse them with the commas asked for.
+const SCANT: u64 = 200;
 const ROOMY: u64 = u64::MAX;
+
+const TOO_LARGE: &str = "over its size limit or what the memory left allows";
 
 fn on_bodies() -> serde_json::Value {
     decrypting(json!({
@@ -100,7 +105,7 @@ fn on_bodies() -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn a_script_on_a_body_waits_for_no_memory_and_is_named_while_a_rewrite_runs() {
+async fn work_on_a_body_with_no_memory_left_is_passed_over_and_named() {
     let small = small(FULL).await;
     let rig = &small.rig;
     assert!(rig.config(on_bodies()).await.is_empty());
@@ -109,13 +114,15 @@ async fn a_script_on_a_body_waits_for_no_memory_and_is_named_while_a_rewrite_run
     let (warnings, guard) = capture_warnings();
     for _ in 0..2 {
         assert_eq!(client.get("/s").await.text(), "example.test|/s||");
-        assert_eq!(client.get("/r").await.text(), "other.test|/r||");
+        assert_eq!(client.get("/r").await.text(), "example.test|/r||");
     }
     drop(guard);
     assert!(lock(&small.heaps).is_empty());
     let warnings = lock(&warnings);
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
     assert!(warnings[0].contains("script Ads left"), "{warnings:?}");
+    assert!(warnings[1].contains("body rewrite"), "{warnings:?}");
+    assert!(warnings.iter().all(|it| it.contains(TOO_LARGE)));
     let listed = rig.mitm.exchanges("conn-1").exchanges;
     let skipped = |id| {
         let actions = rig.mitm.exchange(id).unwrap().actions;
@@ -126,8 +133,7 @@ async fn a_script_on_a_body_waits_for_no_memory_and_is_named_while_a_rewrite_run
     };
     assert_eq!(listed.len(), 4);
     for exchange in listed {
-        let is_script = exchange.path == "/s";
-        assert_eq!(skipped(exchange.id), usize::from(is_script));
+        assert_eq!(skipped(exchange.id), 1, "{}", exchange.path);
     }
 }
 
@@ -142,6 +148,65 @@ async fn work_on_a_body_runs_while_memory_is_left() {
     drop(guard);
     assert_eq!(*lock(&small.heaps), [12 << 20]);
     assert!(lock(&warnings).is_empty());
+}
+
+/// A body of 3 MiB, and whether each line works on it. What is not worked on arrives as it was
+/// sent, whether or not its length was said.
+#[tokio::test]
+async fn a_body_is_worked_on_where_its_line_and_the_memory_left_allow_it() {
+    let sent: String = (0..400_000).map(|number| format!("{number:07} ")).collect();
+    let sent = Bytes::from(sent[..3 << 20].to_string());
+    let answered = sent.clone();
+    let service: Service = Arc::new(move |request| {
+        let sent = answered.clone();
+        let body = if request.uri().path().ends_with("/unsaid") {
+            let pieces: Vec<_> = sent
+                .chunks(50_000)
+                .map(|piece| Ok(Frame::data(Bytes::copy_from_slice(piece))))
+                .collect();
+            BodyExt::boxed(StreamBody::new(futures_util::stream::iter(pieces)))
+        } else {
+            crate::testing::full_body(sent)
+        };
+        Box::pin(async move { http::Response::new(body) })
+    });
+    let section = decrypting(json!({
+        "script": [
+            r"Plain = type=http-response,pattern=^https://example\.test/plain,script-path=ads.js,requires-body=1",
+            r"Whole = type=http-response,pattern=^https://example\.test/whole,script-path=ads.js,requires-body=1,max-size=-1",
+            r"Any = type=http-response,pattern=^https://example\.test/any,script-path=ads.js,requires-body=1",
+        ],
+        "body-rewrite": [
+            r"http-response ^https://example\.test/rewrite 0000000 other",
+            r"http-response ^https://example\.test/wide 0000000 other",
+        ],
+    }));
+    for (memory, worked_on) in [
+        (ROOMY, &["/whole", "/any", "/wide"][..]),
+        (24 << 20, &["/whole", "/any", "/wide"]),
+        (16 << 20, &[]),
+    ] {
+        let server = start_service(&["http/1.1"], service.clone()).await;
+        let small = small_before(server, crate::limits::tests::ceilings(), memory);
+        let raw = serde_json::from_value(section.clone()).unwrap();
+        let mut def = concord_config::mitm::MitmDef::read(&raw);
+        def.script[2].read.as_mut().unwrap().any_size = true;
+        def.body_rewrite[1].read.as_mut().unwrap().any_size = true;
+        assert!(small.rig.config_def(def).await.is_empty());
+        let mut client = small.rig.client().await;
+        for path in ["/plain", "/whole", "/any", "/rewrite", "/wide"] {
+            for length in ["/said", "/unsaid"] {
+                let body = client.get(&format!("{path}{length}")).await.body;
+                let is_worked_on = worked_on.contains(&path);
+                let what = format!("{path}{length} with {memory} left");
+                assert_eq!(body != sent, is_worked_on, "{what}: {} bytes", body.len());
+                if is_worked_on {
+                    let start = if path == "/wide" { "other" } else { "scripted" };
+                    assert!(body.starts_with(start.as_bytes()), "{what}");
+                }
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -174,7 +239,7 @@ async fn a_memory_limit_without_ceilings_holds_a_jq_rewrite_too() {
         server.addr,
         None,
         None,
-        Some(FakeGauge::new(FULL)),
+        Some(FakeGauge::new(SCANT)),
     ));
     let section = decrypting(json!({
         "body-rewrite": [r"http-response-jq ^https://example\.test/r '.a = 1'"],
@@ -182,7 +247,7 @@ async fn a_memory_limit_without_ceilings_holds_a_jq_rewrite_too() {
     assert!(rig.config(section).await.is_empty());
     let mut client = rig.client().await;
     let (warnings, guard) = capture_warnings();
-    assert_eq!(client.get("/r").await.text(), "example.test|/r||");
+    assert_eq!(client.get("/r,,,").await.text(), "example.test|/r,,,||");
     drop(guard);
     let warnings = lock(&warnings);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -215,7 +280,7 @@ async fn a_body_past_the_limit_is_named() {
         assert!(
             warnings
                 .iter()
-                .all(|it| it.contains(work) && it.contains("too large"))
+                .all(|it| it.contains(work) && it.contains(TOO_LARGE))
         );
         assert!(lock(&small.heaps).is_empty());
     }
@@ -236,7 +301,7 @@ async fn a_rewrite_that_grows_past_the_limit_is_named_with_the_script_it_holds_u
     drop(guard);
     let warnings = lock(&warnings);
     assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings[0].contains("too large"), "{warnings:?}");
+    assert!(warnings[0].contains(TOO_LARGE), "{warnings:?}");
     assert!(warnings[1].contains("script Ads"), "{warnings:?}");
     assert!(lock(&small.heaps).is_empty());
 }
@@ -487,10 +552,10 @@ async fn a_jq_rewrite_and_a_script_wait_for_the_same_slot_and_are_named() {
 
 #[tokio::test]
 async fn a_jq_rewrite_with_no_memory_left_is_named() {
-    let small = small(FULL).await;
+    let small = small(SCANT).await;
     assert!(small.rig.config(on_jq()).await.is_empty());
     let mut client = small.rig.client().await;
-    let warning = undone(&small, &mut client, "/j").await;
+    let warning = undone(&small, &mut client, "/j,,,").await;
     assert!(warning.contains("more memory than is left"), "{warning}");
 }
 
@@ -639,4 +704,26 @@ async fn a_captured_body_is_decoded_only_within_what_is_left() {
         }
         assert!(read(false).unwrap().unwrap().data.is_empty());
     }
+}
+
+#[test]
+fn a_script_gets_what_its_body_leaves_and_one_without_a_body_always_runs() {
+    const MIB: u64 = 1 << 20;
+    let slot = 12 * MIB;
+    let heap = |left: u64, body: u64| script_heap(Some(left * MIB), (body * MIB) as usize, slot);
+    assert_eq!(heap(23, 1), Some(slot));
+    assert_eq!(heap(3, 1), Some(2 * MIB));
+    assert_eq!(heap(1, 1), None);
+    assert_eq!(heap(0, 0), Some(4 * MIB));
+    assert_eq!(heap(23, 0), Some(slot));
+    assert_eq!(script_heap(None, 1 << 20, slot), Some(slot));
+}
+
+#[test]
+fn a_body_is_read_up_to_an_eighth_of_what_is_left() {
+    let most = |left, limit| Room::new(Some(FakeGauge::new(left))).body_limit(limit);
+    assert_eq!(most(16 << 20, i64::MAX), 2 << 20);
+    assert_eq!(most(16 << 20, 1 << 20), 1 << 20);
+    assert_eq!(most(FULL, i64::MAX), 0);
+    assert_eq!(Room::new(None).body_limit(i64::MAX), i64::MAX);
 }
