@@ -11,7 +11,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
 use crate::engine_tests::{api_or_echo, declined, hello, offer_watched, waiting_after};
-use crate::limits::PRESSURE_RELAY;
 use crate::testing::{
     Client, Diagnostics, Rig, TestServer, decrypting, flow, flow_of, offer_on, rig_for,
     rig_without_ca, start_server,
@@ -247,8 +246,6 @@ async fn connections_without_a_name_share_one_line_for_each_reason() {
     assert_eq!(lines(), 0);
     rig.config(decrypting(json!({}))).await;
     assert_eq!(lines(), 1, "there is no CA");
-    rig.mitm.set_pressure(PRESSURE_RELAY);
-    assert_eq!(lines(), 2, "memory is short");
 }
 
 #[tokio::test]

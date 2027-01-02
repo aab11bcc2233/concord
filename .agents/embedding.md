@@ -65,8 +65,9 @@ functions above, those of its `listen` feature (In Another Process Of The App) a
 
 | Function | Purpose |
 |---|---|
-| `concord_start(options)` | Build the core, once per process. `ConcordIosOptions` sets the runtime's worker threads (2 by default) and the memory watchdog's limit and safety margin (50 MiB, at which iOS kills the extension, and 5 MiB by default); a zero field or a null pointer keeps the default |
-| `concord_memory_pressure(level)` | Pass on the extension's memory pressure source, as `core.setPressure` takes it: 0 none, 1 warning, 2 and up critical |
+| `concord_start(options)` | Build the core, once per process. `ConcordIosOptions` sets the runtime's worker threads (2 by default) and the memory watchdog's limit and safety margin (50 MiB, at which iOS kills the extension, and 4 MiB by default); a zero field or a null pointer keeps the default |
+| `concord_memory_pressure(level)` | Pass on the extension's memory pressure source, as `core.setPressure` takes it: 0 none, 1 warning, 2 and up critical. Either releases caches and has the watchdog sample at once; how short memory is, the core reads for itself |
+| `concord_memory_short()` | Whether the core holds as much as it closes every connection at, so that the host lets go of what it keeps in the extension too |
 
 There is no `protect` callback: an extension's own sockets never enter its tunnel. The system resolver is the tunnel's
 while it is up, so the host sends the network's DNS servers with `network.update`. As the device goes to sleep the host

@@ -1022,7 +1022,7 @@ async fn a_load_compiles_each_script_once_together_and_every_line_says_why_one_f
 }
 
 #[tokio::test]
-async fn rules_still_match_while_memory_pressure_lets_their_regexes_go() {
+async fn rules_still_match_once_short_memory_let_their_regexes_go() {
     let (_server, rig) = rig_knowing(Vec::new()).await;
     let rejecting = json!({
         "enable": true,
@@ -1037,11 +1037,11 @@ async fn rules_still_match_while_memory_pressure_lets_their_regexes_go() {
             .pattern
             .is_built()
     };
-    for (level, kept) in [(0, true), (2, false), (0, true)] {
-        rig.mitm.set_pressure(0);
+    for _ in 0..2 {
         let mut client = rig.client().await;
-        rig.mitm.set_pressure(level);
-        assert_eq!(client.get("/ad1").await.text(), "", "level {level}");
-        assert_eq!(built(), kept, "level {level}");
+        assert_eq!(client.get("/ad1").await.text(), "");
+        assert!(built());
+        rig.mitm.release_caches();
+        assert!(!built());
     }
 }

@@ -17,7 +17,7 @@ use super::Rules;
 use super::resource::AppliedFiles;
 use crate::config::recompile_rules;
 use crate::engine::Core;
-use crate::limits::{PRESSURE_NONE, Pressure};
+use crate::limits::Pressure;
 use crate::regexes::Regexes;
 use crate::script::{Script, Scripts};
 use crate::session::{Activity, ActivityGuard, idle_watch};
@@ -26,8 +26,6 @@ use crate::session::{Activity, ActivityGuard, idle_watch};
 const RULES_IDLE: Duration = Duration::from_secs(60);
 /// The longest a request waits for the rules; it then goes on without them.
 const RULES_WAIT: Duration = Duration::from_secs(10);
-/// The longest a build waits for the highest memory pressure to ease.
-const PRESSURE_WAIT: Duration = Duration::from_secs(3);
 /// The longest rules built without a file that could not be read stay before they are built again.
 const PARTIAL_MOST: Duration = Duration::from_secs(15);
 
@@ -154,21 +152,16 @@ impl Demand {
     }
 
     /// Memory running short ends it only while nothing uses them: a build soon after takes more.
-    /// Short since a connection used them, it has to ease first, or each request would build.
     async fn unused(&self, pressure: &Pressure) {
         let idle = idle_watch(self.in_use.clone(), RULES_IDLE);
         tokio::pin!(idle);
         loop {
             tokio::select! {
                 () = &mut idle => return,
-                () = pressure.short() => {}
+                () = pressure.released() => {}
             }
             if self.in_use.is_idle() {
                 return;
-            }
-            tokio::select! {
-                () = &mut idle => return,
-                () = pressure.reaches(|level| level == PRESSURE_NONE) => {}
             }
         }
     }
@@ -204,9 +197,8 @@ impl Keeper {
             let shared = &core.shared;
             let mut whole = true;
             if self.done.is_some() {
-                shared.pressure.eased(PRESSURE_WAIT).await;
                 let recipe = demand.recipe.clone();
-                let regexes = shared.regexes.section(&shared.pressure);
+                let regexes = shared.regexes.section();
                 let build = move || recipe.build(&regexes);
                 match core.tasks.spawn_blocking(build).await {
                     Ok((rules, read_all)) => {

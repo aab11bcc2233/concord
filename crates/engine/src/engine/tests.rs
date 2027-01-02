@@ -120,26 +120,21 @@ async fn a_hosts_memory_budget_stands_over_the_profiles_and_under_the_hosts_opti
     let applied = state.applied.as_ref().unwrap();
     let started = engine
         .memory
-        .wanted(true, &engine.env.options.current.load(), &applied.general)
-        .unwrap();
+        .wanted(&engine.env.options.current.load(), &applied.general);
     assert!(started.enabled);
     assert_eq!(
         (started.memory_limit, started.safety_margin),
-        (50 << 20, 5 << 20)
+        (50 << 20, 4 << 20)
     );
-    let patched = engine
-        .memory
-        .wanted(
-            true,
-            &CoreOptions {
-                memory_limit: Some(30 << 20),
-                ..Default::default()
-            },
-            &applied.general,
-        )
-        .unwrap();
+    let patched = engine.memory.wanted(
+        &CoreOptions {
+            memory_limit: Some(30 << 20),
+            ..Default::default()
+        },
+        &applied.general,
+    );
     assert_eq!(patched.memory_limit, 30 << 20);
-    assert_eq!(patched.safety_margin, 5 << 20);
+    assert_eq!(patched.safety_margin, 4 << 20);
     drop(state);
     engine.shutdown().await;
 }

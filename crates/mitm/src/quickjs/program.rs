@@ -92,7 +92,7 @@ impl Stored {
         source.tasks.spawn(async move {
             tokio::select! {
                 () = idle_watch(runs, BYTECODE_IDLE) => {}
-                () = pressure.short() => {}
+                () = pressure.released() => {}
                 () = replaced.cancelled() => {}
             }
             drop(bytes);
@@ -155,7 +155,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::limits::{PRESSURE_NO_SCRIPTS, PRESSURE_NONE};
     use crate::testing::{echo, rig_reclaiming, start_server};
 
     #[tokio::test]
@@ -232,10 +231,10 @@ mod tests {
         assert!(!held(), "nothing has run for 30 s");
 
         drop(run());
-        rig.mitm.set_pressure(PRESSURE_NO_SCRIPTS);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        rig.mitm.release_caches();
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert!(!held(), "memory is short");
-        rig.mitm.set_pressure(PRESSURE_NONE);
 
         drop(run());
         tokio::time::sleep(Duration::from_secs(1)).await;

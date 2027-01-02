@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use concord_common::intercept::{
     ConnInterceptor, ConnTag, DialFailure, HeldConn, InterceptFlow, Offer, Reject, Route,
     RouteDecision, RoutePlan, RuleLabel, Upstream, UpstreamDialer, UpstreamRequest,
 };
+use concord_common::pressure::MemoryPressure;
 use concord_common::sync::lock;
 use concord_common::{
     Address, BoxStream, ConnStep, ConnTiming, CoreEvent, Decryption, EventSink, FlowMeta,
@@ -34,6 +35,7 @@ use crate::cron::UtcClock;
 use crate::facade::{Mitm, MitmEnv};
 use crate::limits::HostCeilings;
 use crate::script::ScriptRuntime;
+use crate::shortage::MemoryGauge;
 
 mod logs;
 mod origin;
@@ -550,7 +552,7 @@ pub(crate) fn rig_within(
     origin: SocketAddr,
     runtime: Option<Arc<dyn ScriptRuntime>>,
     ceilings: Option<HostCeilings>,
-    memory: Option<crate::MemoryLine>,
+    memory: Option<Arc<dyn MemoryGauge>>,
 ) -> Rig {
     rig_of(origin, runtime, ceilings, memory, false)
 }
@@ -559,7 +561,7 @@ fn rig_of(
     origin: SocketAddr,
     runtime: Option<Arc<dyn ScriptRuntime>>,
     ceilings: Option<HostCeilings>,
-    memory: Option<crate::MemoryLine>,
+    memory: Option<Arc<dyn MemoryGauge>>,
     reclaims_memory: bool,
 ) -> Rig {
     let home = tempfile::tempdir().unwrap();
@@ -586,6 +588,33 @@ fn rig_of(
         ceilings,
         _home: home,
         root: CertificateDer::from(Vec::new()),
+    }
+}
+
+pub(crate) struct FakeGauge {
+    left: u64,
+    /// Memory is very tight once the process would hold this much more.
+    pub spare: AtomicU64,
+}
+
+impl FakeGauge {
+    pub fn new(left: u64) -> Arc<FakeGauge> {
+        let spare = AtomicU64::new(u64::MAX);
+        Arc::new(FakeGauge { left, spare })
+    }
+}
+
+impl MemoryGauge for FakeGauge {
+    fn left(&self) -> Option<u64> {
+        Some(self.left)
+    }
+
+    fn pressure_with(&self, more: u64) -> MemoryPressure {
+        if more >= self.spare.load(Ordering::SeqCst) {
+            MemoryPressure::Critical
+        } else {
+            MemoryPressure::None
+        }
     }
 }
 

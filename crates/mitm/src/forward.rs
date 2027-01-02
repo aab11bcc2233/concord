@@ -21,7 +21,7 @@ use crate::headers::{
     head_text, is_grpc, parse_head, remove_hop_by_hop, response_head, text, version_text, with_host,
 };
 use crate::heads::Heads;
-use crate::limits::{BODY_WAIT, PRESSURE_RELAY, REQUEST_REWRITE_LIMIT};
+use crate::limits::{BODY_WAIT, REQUEST_REWRITE_LIMIT};
 use crate::pattern::Pattern;
 use crate::rewrite::{Rewrite, RewriteEnv, RewriteInput, finalize_outbound_headers, rewrite_body};
 #[cfg(test)]
@@ -214,9 +214,6 @@ impl Session {
             self.left_undone(cap, phase, why, &work, host);
             Ok(false)
         };
-        if self.core.shared.pressure.level() >= PRESSURE_RELAY {
-            return undone(Shortage::Pressure);
-        }
         let length = body.length();
         let most = u64::try_from(limit).unwrap_or(0);
         let Some(coding) = Coding::for_body(headers, length, most) else {

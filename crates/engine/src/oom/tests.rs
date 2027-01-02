@@ -351,6 +351,7 @@ fn empty_setup() -> SetupRequest {
 }
 
 mod arbiter;
+mod budget;
 mod core;
 mod handover;
 mod integration;

@@ -12,6 +12,7 @@ use concord_common::HttpFacts;
 use concord_common::intercept::{
     ConnTag, HeldConn, InterceptFlow, Route, RuleLabel, UpstreamRequest,
 };
+use concord_common::pressure::MemoryPressure;
 use concord_common::sync::lock;
 use concord_common::{BoxStream, Decryption, FlowProtocol, Tasks, Undecrypted};
 use hyper::client::conn::{http1 as client1, http2 as client2};
@@ -38,6 +39,7 @@ mod connect;
 pub(crate) use connect::Unopened;
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_WHEN_SHORT: Duration = Duration::from_secs(10);
 const MAX_IDLE_PER_HOST: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -530,7 +532,7 @@ impl Session {
             let guard = session.begin_request();
             session.handle(request, guard)
         });
-        let idle = idle_watch(self.activity.clone(), IDLE_TIMEOUT);
+        let idle = self.idle();
         let replaced = &self.core.replaced;
         if h2 {
             let mut builder = server2::Builder::new(self.tasks.clone());
@@ -564,6 +566,22 @@ impl Session {
         let relays = std::mem::take(&mut *lock(&self.relays));
         for relay in relays {
             let _ = relay.await;
+        }
+    }
+
+    /// Ends once the connection has carried no request for as long as memory lets it stay.
+    async fn idle(&self) {
+        let started = Instant::now();
+        let mut pressure = self.core.shared.pressure.watch();
+        loop {
+            let most = match *pressure.borrow_and_update() {
+                MemoryPressure::Critical => IDLE_WHEN_SHORT,
+                MemoryPressure::None | MemoryPressure::Warning => IDLE_TIMEOUT,
+            };
+            tokio::select! {
+                () = idle_since(&self.activity, started, most) => return,
+                Ok(()) = pressure.changed() => {}
+            }
         }
     }
 
@@ -613,14 +631,18 @@ fn log_end(result: Result<(), hyper::Error>) {
 
 /// Ends once nothing of `activity` has been under way for `idle`.
 pub(crate) async fn idle_watch(activity: Arc<Activity>, idle: Duration) {
-    let mut started = None;
+    idle_since(&activity, Instant::now(), idle).await;
+}
+
+/// As [`idle_watch`], for an activity that was idle from `started` if it never began.
+async fn idle_since(activity: &Activity, started: Instant, idle: Duration) {
     loop {
         if !activity.is_idle() {
             activity.done.notified().await;
             continue;
         }
         let now = Instant::now();
-        let since = lock(&activity.last).unwrap_or_else(|| *started.get_or_insert(now));
+        let since = lock(&activity.last).unwrap_or(started);
         let deadline = since + idle;
         if now >= deadline {
             return;
@@ -861,5 +883,37 @@ mod tests {
             .await
             .expect("expires at IDLE_TIMEOUT")
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_ends_after_ten_seconds_once_memory_is_very_tight() {
+        use tokio::time::sleep;
+
+        let server = h2_server(Arc::default()).await;
+        let (rig, session) = h2_session(&server).await;
+        tokio::time::pause();
+        let begun = Instant::now();
+        let after = async || {
+            session.idle().await;
+            begun.elapsed().as_secs()
+        };
+        let tightens = async {
+            sleep(Duration::from_secs(5)).await;
+            rig.mitm.set_pressure(MemoryPressure::Warning);
+            sleep(Duration::from_secs(15)).await;
+            rig.mitm.set_pressure(MemoryPressure::Critical);
+        };
+        assert_eq!(
+            tokio::join!(after(), tightens).0,
+            20,
+            "idle since it opened"
+        );
+
+        let request = session.begin_request();
+        let answered = async {
+            sleep(Duration::from_secs(60)).await;
+            drop(request);
+        };
+        assert_eq!(tokio::join!(after(), answered).0, 90, "ten after its last");
     }
 }

@@ -1,10 +1,10 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use concord_common::H2WindowLimit;
-use tokio::sync::Notify;
-use tokio::time::timeout;
+use concord_common::pressure::MemoryPressure;
+use tokio::sync::{Notify, watch};
 
 use crate::body_pool::{BodyPermit, BodyPool};
 
@@ -241,53 +241,34 @@ fn resolve_written(raw: RawLimits) -> Result<Limits, LimitError> {
     })
 }
 
-pub const PRESSURE_NONE: u8 = 0;
-pub const PRESSURE_NO_SCRIPTS: u8 = 1;
-pub const PRESSURE_RELAY: u8 = 2;
-
-/// Effective MITM memory pressure level (`0..=2`), computed and pushed by the engine arbiter.
+/// The memory pressure the host's engine publishes, and its word to let go of what can be
+/// built or read again.
 #[derive(Default)]
-pub struct Pressure {
-    level: AtomicU8,
-    changed: Notify,
+pub(crate) struct Pressure {
+    level: watch::Sender<MemoryPressure>,
+    release: Notify,
 }
 
 impl Pressure {
-    pub fn set(&self, level: u8) -> bool {
-        let after = level.min(PRESSURE_RELAY);
-        let before = self.level.swap(after, Ordering::Relaxed);
-        if after > before {
-            tracing::warn!("[MITM] memory is short, pressure level {after}");
-        } else if after == PRESSURE_NONE && before != PRESSURE_NONE {
+    pub(crate) fn set(&self, level: MemoryPressure) {
+        let before = self.level.send_replace(level);
+        if level > before {
+            tracing::warn!("[MITM] memory is short: {level:?}");
+        } else if level == MemoryPressure::None && before != level {
             tracing::info!("[MITM] memory pressure eased");
         }
-        if after != before {
-            self.changed.notify_waiters();
-        }
-        after >= PRESSURE_RELAY && before < PRESSURE_RELAY
     }
 
-    pub fn level(&self) -> u8 {
-        self.level.load(Ordering::Relaxed)
+    pub(crate) fn watch(&self) -> watch::Receiver<MemoryPressure> {
+        self.level.subscribe()
     }
 
-    pub(crate) async fn eased(&self, most: Duration) {
-        let _ = timeout(most, self.reaches(|level| level < PRESSURE_RELAY)).await;
+    pub(crate) fn release(&self) {
+        self.release.notify_waiters();
     }
 
-    pub(crate) async fn short(&self) {
-        self.reaches(|level| level > PRESSURE_NONE).await;
-    }
-
-    pub(crate) async fn reaches(&self, wanted: impl Fn(u8) -> bool) {
-        loop {
-            // Made before the level is read, so that a change in between still wakes it.
-            let changed = self.changed.notified();
-            if wanted(self.level()) {
-                return;
-            }
-            changed.await;
-        }
+    pub(crate) async fn released(&self) {
+        self.release.notified().await;
     }
 }
 

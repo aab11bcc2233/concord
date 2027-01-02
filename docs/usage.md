@@ -231,7 +231,7 @@ Tunnel). Any field set to a positive value under `mitm.limits` overrides the def
 | `certificate-cache` | `1024` | Forged leaf certificate LRU capacity |
 | `max-sessions` | `0` (unbounded) | Maximum concurrent decrypted connections, plain HTTP included |
 
-A script or body rewrite that a limit, memory pressure, its place in the queue or its time leaves undone passes the
+A script or body rewrite that a limit, too little memory left, its place in the queue or its time leaves undone passes the
 message on as it came, as does a body that does not decode as its `Content-Encoding` says. The log names the script or the module of the rewrite and why, once a minute at most for each,
 with how many more there were; the exchange lists it in a capture as `skipped`. A body over `max-body-size`, or in an
 encoding Concord does not decode, is only an `info` line and not in the capture, except on iOS.
@@ -262,10 +262,10 @@ Fixed MITM certificate and connection limits:
 - A connection to port `443` is matched against `hostname` by the name it is made to and, when that is not listed, by the server name in its TLS ClientHello, which is not always the same: an app may connect to the alias (CNAME) its host resolves to. One listed by its server name is decrypted as that server: its certificate is checked against the server name, rules match the server name, a connection they reject by it is closed, and any other still goes to the name it was made to. A connection made to a name that an entry with `-` leaves out is not decrypted whatever server name its client sends, unless `hosts` has already put another name in its place, or sniffing with `override-destination` the server name; one that sends a server name left out is not either. A connection made to an address goes by its server name, and by the address when it sends none: an entry that leaves out an address does not keep a client that sends a listed server name from being decrypted. QUIC to port `443` is blocked by the same two names, unless `auto-quic-block` is off; one whose ClientHello is not whole within `300 ms` goes on.
 - Connecting to the upstream and completing its TLS handshake is given `15 s`. A server that cannot be reached is dialed up to `4` times in that time, at once and then after `1 s` and `2 s`, each time routed and resolved again; if none succeeds the client's connection is closed, so that the app connects again and is decrypted, and it is listed as failed if the rules had chosen where it goes. A server that is reached but does not finish its TLS handshake, the first time within `5 s`, is tried once more, and then the connection is relayed as is. So is one whose certificate or TLS is not accepted, at once. The dials stop when the client leaves, unless it had sent more after its ClientHello.
 - The client's TLS handshake that follows, including signing its leaf, is given another `15 s`, past which the connection is closed.
-- A decrypted HTTP/1.1 or HTTP/2 client connection is closed after `30 s` with no request under way; a request head still arriving counts as idle, so a client sending one slowly is closed too. HTTP/2 connections used to stay open up to `5 min` idle; a client opens a new one when it next sends a request.
+- A decrypted HTTP/1.1 or HTTP/2 client connection is closed after `30 s` with no request under way, `10 s` while memory is very low; a request head still arriving counts as idle, so a client sending one slowly is closed too. HTTP/2 connections used to stay open up to `5 min` idle; a client opens a new one when it next sends a request.
 - A decrypted connection with a request under way is not closed for lack of progress, since a silent long poll or event stream looks the same as a stalled one. It holds its `max-sessions` slot until either side or MITM ends it; connections past the limit are relayed undecrypted. A connection still waiting for its server holds no slot.
-- A connection to a host under `hostname` that is not decrypted, one whose client sends a server name that is not listed included, is logged with the host and the reason, once a minute for each pair, with how many more there were; with `256` pairs remembered, a new one may have the others logged again sooner. A client that refuses the certificate is logged each time. One that the rules reject is logged by the rules alone, and one left out by `sources`, or with decryption off, is not logged. A connection on port 443 that has an address and no name is relayed before its server name is read while there is no CA to use or memory is short, so whether it is listed is not known: they share one such line a minute for each reason in place of one for each address, and only one whose address is listed has the `decryption` below.
-- `connection.watch` and `connection.list` give a decrypted connection, and one logged as above, a `decryption`: `decrypted`, `relayed` when it was passed on as it came, or `failed` when it was closed instead. The last two have a `reason`: `pressure`, `sessions`, `untrusted`, `silent`, `server_first`, `foreign`, `malformed`, `protocol`, `unlisted`, `cut` or `unaccepted` for one passed on, `refused`, `unfinished`, `unsigned` or `untrusted` for one closed; more may be added. `decrypted` also takes in the plain HTTP connections MITM serves and one the rules reject once its request is read. A connection whose server could not be reached has only its `failure`. A decrypted connection whose client leaves, or sits idle for `30 s`, without sending a request ends with `noRequest`, as one an app opened ahead of need does and one an app gave up on; one that a new profile, a replaced CA or the core itself closes does not. Two are not told of: QUIC that `auto-quic-block: false` lets through has no `decryption`, and where the rules must read a request to choose a route, a connection that sends none is never dialed and so not listed.
+- A connection to a host under `hostname` that is not decrypted, one whose client sends a server name that is not listed included, is logged with the host and the reason, once a minute for each pair, with how many more there were; with `256` pairs remembered, a new one may have the others logged again sooner. A client that refuses the certificate is logged each time. One that the rules reject is logged by the rules alone, and one left out by `sources`, or with decryption off, is not logged. A connection on port 443 that has an address and no name is relayed before its server name is read while there is no CA to use, so whether it is listed is not known: they share one such line a minute in place of one for each address, and only one whose address is listed has the `decryption` below.
+- `connection.watch` and `connection.list` give a decrypted connection, and one logged as above, a `decryption`: `decrypted`, `relayed` when it was passed on as it came, or `failed` when it was closed instead. The last two have a `reason`: `sessions`, `untrusted`, `silent`, `server_first`, `foreign`, `malformed`, `protocol`, `unlisted`, `cut` or `unaccepted` for one passed on, `refused`, `unfinished`, `unsigned` or `untrusted` for one closed; more may be added. `decrypted` also takes in the plain HTTP connections MITM serves and one the rules reject once its request is read. A connection whose server could not be reached has only its `failure`. A decrypted connection whose client leaves, or sits idle until it is closed, without sending a request ends with `noRequest`, as one an app opened ahead of need does and one an app gave up on; one that a new profile, a replaced CA or the core itself closes does not. Two are not told of: QUIC that `auto-quic-block: false` lets through has no `decryption`, and where the rules must read a request to choose a route, a connection that sends none is never dialed and so not listed.
 - `$httpClient` follows up to `20` redirects, as browsers do, turning only a `POST` into a `GET` on `301` and `302`; its `timeout` (default `5 s`) bounds the whole request, the upstream TLS handshake included. A `timeout` below `300` is in seconds, as in Surge; `300` or more is in milliseconds, as in Loon.
 
 ### MITM In An iOS Packet Tunnel
@@ -288,7 +288,7 @@ the field.
 | An HTTP/1.1 connection's read and its write buffer, and so the header of a message | `64 KiB` | The sender waits; a request whose header, or whose answer's, does not fit can fail, and does from twice that on |
 | An app's HTTP/2 connection: receive window for each stream and for all, streams at once, unsent answer for each stream | `128 KiB`, `512 KiB`, `32`, `128 KiB` | The app or the server waits |
 
-A script given a body gets at most the memory left below 45 MiB, and a jq rewrite runs only while the estimate of what
+A script given a body gets at most the memory left below 46 MiB, and a jq rewrite runs only while the estimate of what
 it needs stays below that; where it does not suffice the message passes on as it came, and the work is reported as left
 undone for want of memory. A script given no body always gets at least 4 MiB. Never held back for memory are `SCRIPT`
 rules, `dns` scripts and, on a decrypted connection, rules that reject, redirect or answer without reading a body; the
@@ -302,39 +302,37 @@ ends, or after the apply if none had one by then, and at once if memory runs sho
 request then builds them again. A request waits at most 10 s for that and then goes on without them. A rule whose file
 cannot be read then, or no longer holds what was applied, is left out, and the rules are built again for the first
 request after 15 s. Compiled scripts are kept in temporary files. A run reads its script's file, and the runs after it
-use what was read until the script has not run for 30 s or memory is short. That holds for each script, with no limit on
+use what was read until the script has not run for 30 s or memory runs short. That holds for each script, with no limit on
 them together, so all that ran within 30 s are in memory at once. A request still waiting when another profile takes
 over is ended.
 
-What the process takes as a whole is held in two steps:
+As the process as a whole takes more, the core first gives memory back. Scripts, rewrites, captures and decryption go on
+throughout:
 
-| Memory in use | What happens | Until |
-| --- | --- | --- |
-| `40 MiB` | Caches are released, and new connections are relayed as they came, with a warning that names the host. Those decrypted already go on, with their rewrites and scripts | Below `40 MiB` |
-| `45 MiB` | The memory watchdog closes every connection and raises pressure level `2` below | Below `40 MiB` |
+| Memory in use | What happens |
+| --- | --- |
+| `36 MiB` | Caches are released: free buffers, compiled patterns, rules nothing uses, and compiled scripts read from their files. Each is made again when it is next needed |
+| `42 MiB` | Decrypted connections with no request under way for `10 s` close. New connections that MITM covers wait their turn, `2 s` or so at most, and are then decrypted all the same |
+| `46 MiB` | The memory watchdog closes every connection, those that wait included. What connects next is decrypted as before |
 
-Both follow from the 50 MiB and the watchdog's safety margin of 5 MiB. A connection relayed in either step, or past
-`max-sessions`, stays so for as long as it lasts: no rewrite, mock or HTTP script acts on it, those that reject
-included. The pressure the system reports through `core.setPressure` releases caches and has the watchdog sample every
-100 ms, but does neither of the two. Memory growing fast enough to reach 50 MiB within 0.2 s has the watchdog close the
-connections sooner. It acts on a sample, though: before 40 MiB samples can be 10 s apart unless a new connection or the
-system's pressure asks for one, so connections decrypted already can take memory past 45 MiB before it acts. A
-connection past both `max-sessions` and `40 MiB` is reported as undecrypted for want of memory.
+They follow from the 50 MiB, a safety margin of 4 MiB and another of 14 MiB for the first step. A
+`memory-safety-margin` the host sets through `core.options` moves the second step to twice that below the limit and the
+third to once; the first is never past the second. What a connection still completing its TLS handshakes will take is
+counted ahead, so several at once may have to wait a little before 42 MiB. Waiting spreads a burst out and leaves time
+for idle connections to close, but it cannot promise that the 46 MiB is not passed. Memory growing fast enough to reach
+50 MiB within 0.2 s has the watchdog close the connections sooner. The watchdog acts on a sample: before 36 MiB samples
+can be 10 s apart unless a new connection, a script or the system's pressure asks for one, so connections decrypted
+already can take memory past 46 MiB before it acts. Pressure the system reports through `core.setPressure` releases the
+caches and has the watchdog sample every 100 ms; it is no step of its own here.
 
-MITM memory pressure levels, reported by the host through `core.setPressure` or raised by the memory watchdog (in an iOS
-Packet Tunnel only level `2`, and only by the watchdog); the second adds to the first, and new work runs again once the
-level is back down. A level the host reports holds for 60 s from the last such report; a lower one, `0` included, does
-not lift it sooner. Anything above `2` is taken as `2`.
+Elsewhere the host reports the pressure through `core.setPressure`, and a memory watchdog the configuration turns on
+raises it too. Nothing stops at either level, and the second adds to the first. A level the host reports holds for 60 s
+from the last such report; a lower one, `0` included, does not lift it sooner. Anything above `2` is taken as `2`.
 
-- `1`: no HTTP, cron or event script starts, nor one run by hand. An HTTP request or response goes on unchanged, a
-  cron or event run is skipped rather than put off, and a script run by hand answers with the reason. `SCRIPT` rules
-  and `dns` scripts run at every level, since skipping one could route around what it rejects. Bodies are still
-  rewritten and captured, within `body-buffer` and `capture-bytes`.
-- `2`: new connections are not intercepted, so nothing is rewritten or rejected on them. A level the host reports closes
-  no connection: those decrypted already go on without body rewrites. Capture keeps no bodies, dropping those it holds.
-  The compiled patterns of the rules are let go, and each is compiled again for every match until the level is back
-  down.
+- `1`, memory is low: caches are released, as at `36 MiB` above.
+- `2`, memory is very low: decrypted connections with no request under way for `10 s` close too. New ones do not wait.
 
-Either level releases the free buffers in the shared pools, and buffers done with while it lasts do not go back to them.
-A watchdog with `memory-limit` set raises level `1` where it arms, two margins below the limit, and `2` where it
-triggers, one below. Triggering also closes every connection, unless `memory-report-only` is set.
+Caches are released as the level rises, once a minute at most, and whenever the watchdog triggers. Buffers done with
+while a level lasts do not go back to the shared pools. A watchdog with `memory-limit` set raises level `1` where it
+arms, two margins below the limit, and `2` where it triggers, one below. Triggering also closes every connection, unless
+`memory-report-only` is set.

@@ -6,12 +6,14 @@ use arc_swap::ArcSwapOption;
 use async_trait::async_trait;
 use concord_common::budget::BudgetExceeded;
 use concord_common::intercept::{ConnInterceptor, InterceptFlow, Offer, UpstreamDialer};
+use concord_common::pressure::MemoryPressure;
 use concord_common::{BoxStream, EventSink, Tasks, Undecrypted};
 use concord_config::mitm::MitmDef;
 use concord_config::mitm::module::{ModuleInput, ModuleLimit};
 use concord_platform::HomeDir;
 use concord_tls::TrustStore;
 
+use crate::admission::Admission;
 use crate::ca::{Authority, CaError, CertificateInfo, PreparedCa};
 use crate::capture::{
     Body, BodyPart, CaptureStore, Exchange, ExchangeList, MemoryShort, QueryAnswer,
@@ -23,12 +25,12 @@ use crate::config::{
 use crate::cron::LocalClock;
 use crate::engine::{MitmEngine, Shared};
 use crate::leave::{HostPin, Section};
-use crate::limits::{HostCeilings, JQ_MEMORY, JqGate, Limits, Pressure, ScriptPool};
+use crate::limits::{HostCeilings, JQ_MEMORY, JqGate, Limits, ScriptPool};
 use crate::module_view::{ModuleView, view_module};
 use crate::regexes::RegexPool;
 use crate::rules::{Pins, PreparedResources};
 use crate::script::{EVENT_ENGINE_STARTED, EVENT_PROFILE_RELOADED, ScriptHost, ScriptRuntime};
-use crate::shortage::{MemoryLine, Room};
+use crate::shortage::{MemoryGauge, Room};
 use crate::task::{ScriptOutput, ScriptRunError};
 
 /// Input to the single [`Mitm::prepare`] transition path. Construct via [`PrepareTarget::from_def`]
@@ -71,7 +73,8 @@ pub struct MitmEnv {
     pub dialer: Arc<dyn UpstreamDialer>,
     pub clock: Arc<dyn LocalClock>,
     pub ceilings: Option<HostCeilings>,
-    pub memory: Option<MemoryLine>,
+    /// Set where the system kills the process at a memory limit.
+    pub memory: Option<Arc<dyn MemoryGauge>>,
     /// Keep the rules in memory only while connections use them, and compiled scripts in files.
     pub reclaims_memory: bool,
     /// Where scripts' notifications go.
@@ -290,11 +293,10 @@ impl Mitm {
             Some(_) => JqGate::sharing(script_pool.slots(), JQ_MEMORY),
             None => JqGate::new(defaults.script_concurrency, JQ_MEMORY),
         };
-        let pressure = Arc::new(Pressure::default());
         let shared = Arc::new(Shared {
             authority: Arc::new(Authority::new(env.home)),
-            captures: CaptureStore::new(pressure.clone()),
-            pressure,
+            captures: CaptureStore::new(),
+            pressure: Arc::default(),
             regexes: RegexPool::default(),
             dialer: env.dialer,
             scripts: Arc::new(ScriptHost::new(runtime)),
@@ -302,6 +304,7 @@ impl Mitm {
             events: env.events,
             script_pool,
             jq,
+            admission: env.memory.clone().map(Admission::new),
             room: Room::new(env.memory),
             http: ceilings.map(|ceilings| ceilings.http),
             bodies: crate::body_pool::BodyPool::new(
@@ -350,7 +353,7 @@ impl Mitm {
             scripts: self.shared.scripts.clone(),
             ceilings: self.ceilings,
             reclaims_memory: self.reclaims_memory,
-            regexes: self.shared.regexes.section(&self.shared.pressure),
+            regexes: self.shared.regexes.section(),
         }
     }
 
@@ -646,16 +649,14 @@ impl Mitm {
         self.shared.captures.find_body(id, response, part, left)
     }
 
-    pub fn set_pressure(&self, level: u8) {
-        if self.shared.pressure.set(level) {
-            self.shared.captures.shed();
-            self.shared.regexes.shed();
-        }
+    pub fn set_pressure(&self, level: MemoryPressure) {
+        self.shared.pressure.set(level);
     }
 
-    #[cfg(any(test, feature = "testing"))]
-    pub fn pressure_level(&self) -> u8 {
-        self.shared.pressure.level()
+    /// Lets go of what can be built or read again and nothing uses now.
+    pub fn release_caches(&self) {
+        self.shared.regexes.shed();
+        self.shared.pressure.release();
     }
 
     pub fn flush_scripts(&self) {

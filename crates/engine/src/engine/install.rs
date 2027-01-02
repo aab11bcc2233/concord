@@ -88,8 +88,8 @@ impl Prepared {
             .await
             .map_err(|concord_mesh::Stale| Failure::core("mesh candidate is stale"))?;
         let memory = &engine.memory;
-        let watchdog =
-            memory.prepare(memory.wanted(engine.is_running(), &self.options, &applied.general));
+        let config = memory.wanted(&self.options, &applied.general);
+        let watchdog = memory.prepare(config, engine.is_running());
         let accepted = match self.held.take() {
             Some(held) => held,
             None => engine.config.target.clone().lock_owned().await,

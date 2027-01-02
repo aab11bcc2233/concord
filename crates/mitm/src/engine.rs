@@ -11,13 +11,13 @@ use async_trait::async_trait;
 use concord_common::intercept::{ConnInterceptor, FlowName, InterceptFlow, Offer, UpstreamDialer};
 use concord_common::sync::lock;
 use concord_common::{BoxStream, CoreEvent, EventSink, ScriptNotification, Undecrypted};
-use concord_config::mitm::ScriptKind;
 use concord_tls::{ClientConfig, TlsError, TrustStore};
 use rustls::AlertDescription;
 use tokio::time::{Instant, timeout_at};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 
+use crate::admission::{Admission, Opening};
 use crate::body_pool::{BodyPermit, BodyPool};
 use crate::ca::Authority;
 use crate::capture::CaptureStore;
@@ -25,10 +25,7 @@ use crate::clienthello::{Alpn, Peeker};
 use crate::config::Config;
 use crate::cron::LocalClock;
 use crate::leave::{Authorization, Section};
-use crate::limits::{
-    HttpCeilings, JqGate, Limits, PRESSURE_NO_SCRIPTS, PRESSURE_RELAY, Pressure, ScriptPermit,
-    ScriptPool,
-};
+use crate::limits::{HttpCeilings, JqGate, Limits, Pressure, ScriptPermit, ScriptPool};
 use crate::regexes::RegexPool;
 use crate::script::{Grant, OUT_OF_MEMORY, Script, ScriptHost, ScriptInvocation, ScriptResult};
 use crate::session::{Scheme, Session, Unopened};
@@ -67,6 +64,7 @@ pub(crate) struct Shared {
     pub jq: JqGate,
     pub http: Option<HttpCeilings>,
     pub room: Arc<Room>,
+    pub admission: Option<Admission>,
     /// Cross-reload dynamic byte budget shared across winding-down and active engines.
     pub bodies: Arc<BodyPool>,
     /// The connections being decrypted, those of engines winding down included.
@@ -214,9 +212,6 @@ impl Core {
         if !self.admits(flow) {
             return Ok(false);
         }
-        if self.shared.pressure.level() >= PRESSURE_RELAY {
-            return left(self.tell_unread(flow, Undecrypted::Pressure));
-        }
         let hosts = &self.config.hosts;
         let port = flow.port;
         let domain = flow.domain();
@@ -259,16 +254,12 @@ impl Core {
         !excluded && !flow.is_own() && self.config.sources.allows(flow.meta.src.ip())
     }
 
-    fn may_decrypt(&self) -> bool {
-        self.shared.pressure.level() < PRESSURE_RELAY && self.has_authority()
-    }
-
     /// Whether the server name its client sends could list a flow its own name does not.
     fn reads_server_name(&self, flow: &InterceptFlow) -> bool {
         flow.port == HTTPS_PORT
             && !flow.name.is_sniffed()
             && self.config.hosts.includes_port(HTTPS_PORT)
-            && self.may_decrypt()
+            && self.has_authority()
             && self.admits(flow)
     }
 
@@ -359,7 +350,7 @@ impl Core {
     }
 
     pub fn drop_quic(&self, flow: &InterceptFlow) -> bool {
-        if !self.config.auto_quic_block || !self.may_decrypt() || !self.admits(flow) {
+        if !self.config.auto_quic_block || !self.has_authority() || !self.admits(flow) {
             return false;
         }
         let (None, Some(ip)) = (flow.name.rule(), flow.dst_ip) else {
@@ -391,38 +382,16 @@ impl Core {
         self.shared.sessions.used()
     }
 
-    /// Tells why a connection is left to the tunnel, if it is.
-    fn check_room(&self, is_full: bool, host: &str) -> Result<(), Undecrypted> {
-        let why = if self.shared.room.check() {
-            Undecrypted::Pressure
-        } else if is_full {
-            Undecrypted::Sessions
-        } else {
-            return Ok(());
-        };
-        Err(self.tell(why, host, None))
+    async fn admit(&self) -> Option<Opening> {
+        match &self.shared.admission {
+            Some(admission) => Some(admission.enter().await),
+            None => None,
+        }
     }
 
     pub fn enter_session(&self, host: &str) -> Result<BodyPermit, Undecrypted> {
         let slot = self.shared.sessions.try_acquire(1);
-        self.check_room(slot.is_none(), host)?;
-        slot.ok_or(Undecrypted::Sessions)
-    }
-
-    pub(crate) fn check_script_pressure(&self, kind: ScriptKind) -> Result<(), Shortage> {
-        match kind {
-            // Skipping a routing script could bypass what it rejects.
-            ScriptKind::Rule | ScriptKind::Dns => return Ok(()),
-            ScriptKind::HttpRequest
-            | ScriptKind::HttpResponse
-            | ScriptKind::Cron
-            | ScriptKind::Event
-            | ScriptKind::Generic => {}
-        }
-        if self.shared.pressure.level() >= PRESSURE_NO_SCRIPTS {
-            return Err(Shortage::Pressure);
-        }
-        Ok(())
+        slot.ok_or_else(|| self.tell(Undecrypted::Sessions, host, None))
     }
 
     pub async fn invoke(
@@ -434,8 +403,6 @@ impl Core {
         let Some(slot) = self.shared.script_pool.enter(script.timeout).await else {
             return Err(Unrun::Short(Shortage::Turn));
         };
-        self.check_script_pressure(script.kind)
-            .map_err(Unrun::Short)?;
         invocation.kind = script.kind;
         let has_body = invocation.body().is_some_and(|body| !body.is_empty());
         let left = self.shared.room.left();
@@ -556,7 +523,8 @@ impl MitmEngine {
             return declined(peeker, Some(why));
         }
         let (open, most) = core.shared.sessions.usage();
-        if let Err(why) = core.check_room(open >= most, &server_name) {
+        if open >= most {
+            let why = core.tell(Undecrypted::Sessions, &server_name, None);
             return declined(peeker, Some(why));
         }
         let session = Session::new(
@@ -565,16 +533,21 @@ impl MitmEngine {
             server_name.clone(),
             flow.clone(),
         );
-        tokio::select! {
+        let connected = async {
+            let opening = core.admit().await;
+            session.connect().await.map(|()| opening)
+        };
+        let opening = tokio::select! {
             biased;
-            opened = session.connect() => if let Err(unopened) = opened {
-                return self.unopened(&server_name, peeker, unopened);
+            connected = connected => match connected {
+                Ok(opening) => opening,
+                Err(unopened) => return self.unopened(&server_name, peeker, unopened),
             },
             () = peeker.closed() => {
                 session.release();
                 return Offer::Taken;
             }
-        }
+        };
         // Taken only now, so that connections waiting for their servers keep no other out.
         let slot = match core.enter_session(&server_name) {
             Ok(slot) => slot,
@@ -620,6 +593,7 @@ impl MitmEngine {
         };
         match accepted {
             Ok(tls) => {
+                drop(opening);
                 session.decrypted();
                 let h2 = tls.get_ref().1.alpn_protocol() == Some(ALPN_H2.as_bytes());
                 let retired = ca.retired().clone();
@@ -697,6 +671,12 @@ impl ConnInterceptor for MitmEngine {
                 return declined(peeker, why);
             }
             Sniffed::Http => {}
+        }
+        // A client that has sent its request may have closed its side: it is served all the same.
+        tokio::select! {
+            biased;
+            _ = core.admit() => {}
+            () = peeker.closed() => {}
         }
         let slot = match core.enter_session(&host_of(flow)) {
             Ok(slot) => slot,

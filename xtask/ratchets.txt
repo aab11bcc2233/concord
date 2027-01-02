@@ -21,7 +21,7 @@ test-only crates/engine 9
 test-only crates/group 44
 test-only crates/inbound 2
 test-only crates/mesh 13
-test-only crates/mitm 29
+test-only crates/mitm 28
 test-only crates/net 1
 test-only crates/netstack 7
 test-only crates/platform 2

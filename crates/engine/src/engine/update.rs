@@ -79,8 +79,8 @@ impl Engine {
     fn patch_options(&self, options: &concord_common::CoreOptions, applied: &Applied) {
         let merged = self.merge_options(options);
         let running = self.is_running();
-        let config = self.memory.wanted(running, &merged, &applied.general);
-        let watchdog = self.memory.prepare(config);
+        let config = self.memory.wanted(&merged, &applied.general);
+        let watchdog = self.memory.prepare(config, running);
         self.memory.retire(&watchdog);
         self.mitm.set_trusted_ca(merged.mitm_trusted_ca.clone());
         self.install_merged_options(merged);
@@ -90,8 +90,8 @@ impl Engine {
     pub(super) fn sync_watchdog(&self, applied: &Applied) {
         let options = self.env.options.current.load();
         let running = self.is_running();
-        let config = self.memory.wanted(running, &options, &applied.general);
-        self.memory.apply(config);
+        let config = self.memory.wanted(&options, &applied.general);
+        self.memory.apply(config, running);
     }
 
     /// Returns the change it made, or the last change when it made none. Once the request is

@@ -173,10 +173,6 @@ impl Session {
             return Verdict::Send;
         }
         let address = out.url.raw.clone();
-        if let Err(why) = self.core.check_script_pressure(script.kind) {
-            self.left_undone(&target.cap, PHASE_REQUEST, why, &script.label(), &address);
-            return Verdict::Send;
-        }
         let read = if script.requires_body && !out.streamed {
             let record = (&target.cap, PHASE_REQUEST);
             let (headers, body) = (&mut out.headers, &mut out.body);
@@ -249,10 +245,6 @@ impl Session {
         script: &Arc<Script>,
     ) -> Result<(), ReplyError> {
         let address = &sent.url.raw;
-        if let Err(why) = self.core.check_script_pressure(script.kind) {
-            self.left_undone(&target.cap, PHASE_RESPONSE, why, &script.label(), address);
-            return Ok(());
-        }
         let read = if script.requires_body {
             let record = (&target.cap, PHASE_RESPONSE);
             let read = self.buffer_for_script(script, address, record, &mut head.headers, body);

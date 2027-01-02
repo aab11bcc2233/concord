@@ -1,3 +1,4 @@
+mod admission;
 mod body;
 mod body_pool;
 mod ca;
@@ -75,15 +76,14 @@ pub use facade::{
     MemoryUsage, Mitm, MitmEnv, PoolBudgets, PrepareError, PrepareTarget, PreparedMitm,
 };
 pub use limits::{
-    HostCeilings, HttpCeilings, LimitError, Limits, Lowered, PRESSURE_NO_SCRIPTS, PRESSURE_NONE,
-    PRESSURE_RELAY, RawLimits, resolve_limits,
+    HostCeilings, HttpCeilings, LimitError, Limits, Lowered, RawLimits, resolve_limits,
 };
 pub use module_view::{IgnoredView, ModuleView, RuleView};
 pub use rules::{PinKey, PinRead, Pins};
 pub use script::{
     EVENT_ENGINE_STARTED, EVENT_NETWORK_CHANGED, EVENT_PROFILE_RELOADED, ScriptError,
 };
-pub use shortage::MemoryLine;
+pub use shortage::MemoryGauge;
 pub use task::{ScriptOutput, ScriptRunError};
 pub use view::{
     BodyReplacementView, BodyRewriteView, HeaderAction, HeaderRewriteView, HeaderView,

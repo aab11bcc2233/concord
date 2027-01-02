@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwapOption;
 use concord_common::Tasks;
+use concord_common::pressure::MemoryPressure;
 use concord_config::MitmDef;
 use concord_config::mitm::module::{Environment, ModuleInput};
 use concord_config::mitm::modules::AppliedModule;
 use concord_download::Fetcher;
 use concord_mitm::{
     Body, BodyPart, CaError, CertificateInfo, EVENT_NETWORK_CHANGED, Exchange, ExchangeList,
-    ExchangeQuery, Limits, LocalClock, MemoryLine, MemoryShort, Mitm, MitmEnv, ModuleView,
-    QueryAnswer, RawConfig as MitmConfig, ScriptOutput, Validation,
+    ExchangeQuery, Limits, LocalClock, MemoryShort, Mitm, MitmEnv, ModuleView, QueryAnswer,
+    RawConfig as MitmConfig, ScriptOutput, Validation,
 };
 use concord_platform::HomeDir;
 use concord_tls::TrustStore;
@@ -26,7 +27,6 @@ pub(crate) use self::store::{ResourceStore as ModuleResources, StoreHandles};
 use super::NOT_INITIALIZED;
 use super::events::OrderedEvents;
 use crate::error::Failure;
-use crate::host::MemoryBudget;
 
 mod disk;
 mod index;
@@ -133,27 +133,13 @@ impl MitmService {
         };
         let new_store = ResourceStore::open(handles);
 
-        let arbiter = Arc::downgrade(pressure);
         let mitm = Arc::new(Mitm::new(MitmEnv {
             home: home.clone(),
             dialer: tunnel.upstream_dialer(),
             clock: Arc::new(DeviceClock),
             ceilings: resources.mitm,
             reclaims_memory: resources.reclaims_memory,
-            memory: resources
-                .memory
-                .map(MemoryBudget::thresholds)
-                .map(|lines| MemoryLine {
-                    below: lines.trigger,
-                    is_short: Box::new(move || {
-                        let used = concord_platform::process_memory_footprint();
-                        let is_short = used.is_some_and(|used| used >= lines.armed);
-                        if is_short && let Some(pressure) = arbiter.upgrade() {
-                            pressure.line_reached();
-                        }
-                        is_short
-                    }),
-                }),
+            memory: pressure.gauge(),
             events: self.events.sink().clone(),
             tasks,
         }));
@@ -167,8 +153,8 @@ impl MitmService {
         mitm.set_trusted_ca(settings.trusted_ca);
         mitm.set_running(settings.running);
         tunnel.set_interceptor(mitm.interceptor());
-        pressure.install_mitm(|effective| {
-            mitm.set_pressure(effective);
+        pressure.install_mitm(|level| {
+            mitm.set_pressure(level);
             self.active.store(Some(Arc::new(ActiveMitm {
                 mitm,
                 store: new_store,
@@ -331,9 +317,15 @@ impl MitmService {
         }
     }
 
-    pub(crate) fn apply_effective_pressure(&self, level: u8) {
+    pub(crate) fn set_pressure(&self, level: MemoryPressure) {
         if let Some(active) = self.active.load_full() {
             active.mitm.set_pressure(level);
+        }
+    }
+
+    pub(crate) fn release_caches(&self) {
+        if let Some(active) = self.active.load_full() {
+            active.mitm.release_caches();
         }
     }
 

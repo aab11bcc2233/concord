@@ -5,8 +5,6 @@ pub use concord_config::Platform;
 pub use concord_mitm::{HostCeilings, HttpCeilings, Limits as MitmLimits};
 pub use concord_tun::TcpBufferCeilings;
 
-use crate::oom::{DEFAULT_SAFETY_MARGIN, Thresholds};
-
 /// What the embedding host's platform lets the core do, and what it does for the core.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostProfile {
@@ -51,11 +49,16 @@ pub struct ResourceProfile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemoryBudget {
     pub limit: NonZeroU64,
-    /// The watchdog triggers this far below `limit`.
+    /// The watchdog closes every connection this far below `limit`. Twice as far below it idle
+    /// decrypted connections close early and new ones wait.
     pub safety_margin: NonZeroU64,
+    /// Caches are let go this far below `limit`.
+    pub tight_margin: NonZeroU64,
 }
 
 const IOS_MEMORY_LIMIT: NonZeroU64 = NonZeroU64::new(50 * 1024 * 1024).unwrap();
+const IOS_SAFETY_MARGIN: NonZeroU64 = NonZeroU64::new(4 * 1024 * 1024).unwrap();
+const IOS_TIGHT_MARGIN: NonZeroU64 = NonZeroU64::new(14 * 1024 * 1024).unwrap();
 const IOS_TCP_FLOWS: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 const IOS_UDP_FLOWS: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 const IOS_TCP_RECEIVE_BUFFER: NonZeroU32 = NonZeroU32::new(256 << 10).unwrap();
@@ -129,12 +132,6 @@ impl ResourceProfile {
     }
 }
 
-impl MemoryBudget {
-    pub(crate) fn thresholds(self) -> Thresholds {
-        Thresholds::below(self.limit.get(), self.safety_margin.get())
-    }
-}
-
 impl HostProfile {
     /// A process of the system it was built for, with nothing between it and that system.
     pub fn native() -> Self {
@@ -190,7 +187,8 @@ impl HostProfile {
                 mitm: ios_mitm(),
                 memory: Some(MemoryBudget {
                     limit: IOS_MEMORY_LIMIT,
-                    safety_margin: const { NonZeroU64::new(DEFAULT_SAFETY_MARGIN).unwrap() },
+                    safety_margin: IOS_SAFETY_MARGIN,
+                    tight_margin: IOS_TIGHT_MARGIN,
                 }),
                 reclaims_memory: true,
                 ..ResourceProfile::default()
@@ -283,13 +281,13 @@ mod tests {
         assert_eq!(resources.mitm, ios_mitm());
         assert!(resources.mitm.is_some());
         let lines = |of: &ResourceProfile| {
-            let lines = of.memory.map(MemoryBudget::thresholds)?;
+            let lines = crate::oom::HostBudget::new(of.memory?).lines();
             Some((lines.armed, lines.trigger))
         };
-        assert_eq!(lines(resources), Some((40 << 20, 45 << 20)));
+        assert_eq!(lines(resources), Some((36 << 20, 46 << 20)));
         let mut smaller = resources.clone();
         smaller.memory.as_mut().unwrap().limit = NonZeroU64::new(30 << 20).unwrap();
-        assert_eq!(lines(&smaller), Some((20 << 20, 25 << 20)));
+        assert_eq!(lines(&smaller), Some((16 << 20, 26 << 20)));
         let leaves = ResourceProfile {
             tcp_flows: None,
             udp_flows: None,

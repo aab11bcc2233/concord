@@ -83,21 +83,6 @@ fn rejects_a_script_pool_below_one_byte_a_slot_and_sizes_past_64_bits() {
     ));
 }
 
-#[test]
-fn pressure_tracks_effective_level_and_reports_body_shed_crossing() {
-    let pressure = Pressure::default();
-    assert_eq!(pressure.level(), PRESSURE_NONE);
-    assert!(!pressure.set(PRESSURE_NO_SCRIPTS));
-    assert_eq!(pressure.level(), PRESSURE_NO_SCRIPTS);
-    assert!(pressure.set(PRESSURE_RELAY));
-    assert!(!pressure.set(PRESSURE_RELAY + 1));
-    assert_eq!(pressure.level(), PRESSURE_RELAY);
-    assert!(!pressure.set(PRESSURE_NO_SCRIPTS));
-    assert_eq!(pressure.level(), PRESSURE_NO_SCRIPTS);
-    assert!(!pressure.set(PRESSURE_NONE));
-    assert_eq!(pressure.level(), PRESSURE_NONE);
-}
-
 #[tokio::test]
 async fn script_pool_enforces_bytes_concurrency_shrink_reconfigure_and_cancellation() {
     // Indivisible pool / C (5 / 3 -> slot = 1) still enforces C = 3 concurrency cap.
@@ -300,28 +285,4 @@ fn a_script_body_fits_a_buffer_the_section_made_smaller() {
     };
     let (limits, _) = resolve_limits(raw, Some(&ceilings())).unwrap();
     assert_eq!(limits.script_body, 512 << 10);
-}
-
-#[tokio::test(start_paused = true)]
-async fn waiting_for_pressure_to_ease_ends_as_it_does_and_at_the_limit() {
-    let pressure = Pressure::default();
-    let limit = Duration::from_secs(3);
-    let waited = async |ease: Duration| {
-        pressure.set(PRESSURE_RELAY);
-        let started = tokio::time::Instant::now();
-        let eases = async {
-            tokio::time::sleep(ease).await;
-            pressure.set(PRESSURE_NO_SCRIPTS);
-        };
-        let wait = async {
-            pressure.eased(limit).await;
-            started.elapsed().as_secs()
-        };
-        tokio::join!(wait, eases).0
-    };
-    assert_eq!(waited(Duration::from_secs(1)).await, 1);
-    assert_eq!(waited(Duration::from_secs(9)).await, 3);
-    let started = tokio::time::Instant::now();
-    pressure.eased(limit).await;
-    assert!(started.elapsed().is_zero(), "nothing to wait for");
 }

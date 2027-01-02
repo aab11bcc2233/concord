@@ -7,7 +7,6 @@ use serde_json::json;
 use tokio::time::{advance, pause, resume};
 
 use super::*;
-use crate::limits::{PRESSURE_NO_SCRIPTS, PRESSURE_NONE, PRESSURE_RELAY};
 use crate::rules::{PreparedResources, ResourceDir};
 use crate::script::testkit::{FakeRuntime, sync_program};
 use crate::script::{ScriptProgram, ScriptResult};
@@ -27,13 +26,6 @@ impl RuleStore {
                 Stage::Absent | Stage::Building(_) => None,
             },
         }
-    }
-}
-
-fn round(demand: &Demand) -> Option<Round> {
-    match &*lock(&demand.stage) {
-        Stage::Building(round) => Some(round.clone()),
-        Stage::Absent | Stage::Ready(_) => None,
     }
 }
 
@@ -79,12 +71,11 @@ async fn settle() {
 async fn let_go(rig: &Rig) {
     let (core, _) = on_demand(rig);
     settle().await;
-    rig.mitm.set_pressure(PRESSURE_NO_SCRIPTS);
+    rig.mitm.release_caches();
     assert!(
         eventually(|| core.config.rules.held().is_none()).await,
         "rules nothing uses stay while memory is short"
     );
-    rig.mitm.set_pressure(PRESSURE_NONE);
 }
 
 #[tokio::test]
@@ -129,19 +120,13 @@ async fn requests_that_come_while_the_rules_are_built_share_the_build() {
     let (core, demand) = on_demand(&rig);
     let_go(&rig).await;
     let (mut one, mut other) = (rig.client().await, rig.client().await);
-    // Holds the build back, for less than `PRESSURE_WAIT`.
-    rig.mitm.set_pressure(PRESSURE_RELAY);
-    let watched = async {
-        assert!(eventually(|| round(&demand).is_some()).await);
-        let first = round(&demand).unwrap();
-        let Joined::Building(joined) = demand.join(&core) else {
-            panic!("the build is over under pressure");
-        };
-        assert!(joined.same_channel(&first), "a second build was started");
-        rig.mitm.set_pressure(PRESSURE_NONE);
-        first
+    let join = || match demand.join(&core) {
+        Joined::Building(round) => round,
+        Joined::Ready(_) => panic!("built before the task that builds them ran"),
     };
-    let (one, other, round) = tokio::join!(one.get("/ad"), other.get("/ad"), watched);
+    let round = join();
+    assert!(join().same_channel(&round), "a second build was started");
+    let (one, other) = tokio::join!(one.get("/ad"), other.get("/ad"));
     assert_eq!((one.text(), other.text()), (String::new(), String::new()));
     let built = round.borrow().clone().expect("the build gave its rules");
     assert!(Arc::ptr_eq(&built, &core.config.rules.held().unwrap()));
@@ -245,10 +230,11 @@ async fn a_request_waiting_for_rules_ends_when_another_section_takes_over() {
             .await
             .unwrap();
         assert_eq!(client.alpn.as_deref(), Some(alpn.as_bytes()));
-        rig.mitm.set_pressure(PRESSURE_RELAY);
+        let (_building, unfinished) = watch::channel(None);
+        *lock(&demand.stage) = Stage::Building(unfinished);
         let request = client.request("GET", "/ad", &[], "");
         let replaced = async {
-            assert!(eventually(|| round(&demand).is_some()).await);
+            assert!(eventually(|| !demand.in_use.is_idle()).await);
             let other = section(r"^https://example\.test/other _ reject-200");
             assert!(rig.config(other).await.is_empty());
         };
@@ -260,7 +246,6 @@ async fn a_request_waiting_for_rules_ends_when_another_section_takes_over() {
         );
         assert!(server.requests().is_empty(), "{alpn}: sent on unchecked");
         assert!(core.config.rules.access().borrow(&core).await.is_err());
-        assert!(round(&demand).is_none() && core.config.rules.held().is_none());
     }
 }
 
