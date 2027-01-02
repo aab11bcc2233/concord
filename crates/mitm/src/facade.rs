@@ -72,6 +72,8 @@ pub struct MitmEnv {
     pub clock: Arc<dyn LocalClock>,
     pub ceilings: Option<HostCeilings>,
     pub memory: Option<MemoryLine>,
+    /// Keep the rules in memory only while connections use them, and compiled scripts in files.
+    pub reclaims_memory: bool,
     /// Where scripts' notifications go.
     pub events: Arc<dyn EventSink>,
     /// Where the engines of the sections committed before the next `commit` run.
@@ -141,6 +143,7 @@ pub struct Mitm {
     quickjs: Option<Arc<crate::quickjs::QuickJs>>,
     shared: Arc<Shared>,
     ceilings: Option<HostCeilings>,
+    reclaims_memory: bool,
     state: Mutex<State>,
     current: Arc<ArcSwapOption<MitmEngine>>,
 }
@@ -267,7 +270,7 @@ impl Mitm {
         let store = env
             .ceilings
             .map_or(crate::quickjs::MAX_STORE, |ceilings| ceilings.store);
-        let quickjs = crate::quickjs::QuickJs::new(env.home.clone(), store);
+        let quickjs = crate::quickjs::QuickJs::new(env.home.clone(), store, env.reclaims_memory);
         let mut mitm = Self::with_runtime(env, Some(quickjs.clone()));
         mitm.quickjs = Some(quickjs);
         mitm
@@ -279,7 +282,7 @@ impl Mitm {
     }
 
     pub(crate) fn with_runtime(env: MitmEnv, runtime: Option<Arc<dyn ScriptRuntime>>) -> Mitm {
-        let ceilings = env.ceilings;
+        let (ceilings, reclaims_memory) = (env.ceilings, env.reclaims_memory);
         let defaults = Limits::defaults();
         let script_pool =
             ScriptPool::new(defaults.script_memory as usize, defaults.script_concurrency);
@@ -311,6 +314,7 @@ impl Mitm {
             quickjs: None,
             shared,
             ceilings,
+            reclaims_memory,
             state: Mutex::default(),
             current: Arc::new(ArcSwapOption::empty()),
         }
@@ -345,6 +349,7 @@ impl Mitm {
             ),
             scripts: self.shared.scripts.clone(),
             ceilings: self.ceilings,
+            reclaims_memory: self.reclaims_memory,
             regexes: self.shared.regexes.section(&self.shared.pressure),
         }
     }
@@ -493,7 +498,7 @@ impl Mitm {
                 } = *compiled;
                 self.shared
                     .scripts
-                    .commit_programs(newly_compiled, &config.rules.scripts);
+                    .commit_programs(newly_compiled, config.scripts.all());
                 let errors = applied.errors(false);
                 let applied = Arc::new(applied);
                 let section = Section::of(config.decrypt_tls, &config.ca_fingerprint);

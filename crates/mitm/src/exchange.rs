@@ -29,7 +29,7 @@ use crate::headers::{
     is_streamed_request, remove_hop_by_hop, text, to_list, version_text, with_host,
 };
 use crate::heads::Heads;
-use crate::rules::{LocalBody, RequestScan, UrlAction, tiny_gif};
+use crate::rules::{LocalBody, RequestScan, Rules, UrlAction, tiny_gif};
 use crate::session::{ActivityGuard, Routed, Session};
 use crate::target::{TargetUrl, default_port};
 
@@ -462,10 +462,11 @@ impl Session {
         &self,
         out: &mut OutRequest,
         target: &mut Target,
+        rules: &Rules,
         scan: &mut RequestScan,
     ) -> Option<LocalAnswer> {
-        if self.rewrite_request_headers(out, target, scan) {
-            *scan = self.core.config.rules.scan_request(&out.url.raw);
+        if self.rewrite_request_headers(out, target, rules, scan) {
+            *scan = rules.scan_request(&out.url.raw);
             target.url = out.url.clone();
         }
         if scan.url_rewrites.is_empty() && scan.map_locals.is_empty() {
@@ -473,7 +474,7 @@ impl Session {
         }
         let version = target.version;
         let head = || request_text(out, version);
-        match self.answer_locally(&Heads::new(Some(&head), None), target, scan) {
+        match self.answer_locally(&Heads::new(Some(&head), None), target, rules, scan) {
             ControlFlow::Break(answer) => return Some(answer),
             ControlFlow::Continue(false) => {}
             ControlFlow::Continue(true) => {
@@ -489,9 +490,9 @@ impl Session {
         &self,
         heads: &Heads<'_>,
         target: &mut Target,
+        rules: &Rules,
         scan: &mut RequestScan,
     ) -> ControlFlow<LocalAnswer, bool> {
-        let rules = &self.core.config.rules;
         let mut moved = false;
         if let Some((rule, replaced, to)) = rules.rewrite_url_from(scan, &target.url.raw, heads) {
             match rule.action {
@@ -613,8 +614,13 @@ impl Session {
             url: target.url.clone(),
             body: self.exchange_body(body, length),
         };
-        let mut scan = self.core.config.rules.scan_request(&out.url.raw);
-        if let Some((status, headers, data)) = self.rewrite_head(&mut out, &mut target, &mut scan) {
+        let Ok(rules) = self.rules.borrow(&self.core).await else {
+            return Err(aborted(&cap, "the section was replaced"));
+        };
+        let mut scan = rules.scan_request(&out.url.raw);
+        if let Some((status, headers, data)) =
+            self.rewrite_head(&mut out, &mut target, &rules, &mut scan)
+        {
             return Ok(answer_local(
                 &cap,
                 &parts.method,
@@ -627,7 +633,9 @@ impl Session {
             .await);
         }
         tracing::debug!("[MITM] {} {}", out.method, target.url.host);
-        let (verdict, resp_plan) = self.rewrite_request(&mut out, &mut target, &scan).await;
+        let (verdict, resp_plan) = self
+            .rewrite_request(&mut out, &mut target, &rules, &scan)
+            .await;
         let answer = match verdict {
             Verdict::Send if !target.past_limit() => None,
             Verdict::Answer(answer) if !target.past_limit() => Some(answer),
@@ -659,7 +667,7 @@ impl Session {
             };
             let mut body = self.exchange_body(incoming, length);
             match self
-                .rewrite_response(&mut head, &mut body, &sent, &mut target, &resp_plan)
+                .rewrite_response(&mut head, &mut body, &sent, &mut target, &rules, &resp_plan)
                 .await
             {
                 Ok(()) => {}

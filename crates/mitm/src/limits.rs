@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use concord_common::H2WindowLimit;
+use tokio::sync::Notify;
+use tokio::time::timeout;
 
 use crate::body_pool::{BodyPermit, BodyPool};
 
@@ -247,6 +249,7 @@ pub const PRESSURE_RELAY: u8 = 2;
 #[derive(Default)]
 pub struct Pressure {
     level: AtomicU8,
+    eased: Notify,
 }
 
 impl Pressure {
@@ -258,11 +261,28 @@ impl Pressure {
         } else if after == PRESSURE_NONE && before != PRESSURE_NONE {
             tracing::info!("[MITM] memory pressure eased");
         }
+        if after < before {
+            self.eased.notify_waiters();
+        }
         after >= PRESSURE_RELAY && before < PRESSURE_RELAY
     }
 
     pub fn level(&self) -> u8 {
         self.level.load(Ordering::Relaxed)
+    }
+
+    pub(crate) async fn eased(&self, most: Duration) {
+        let below = async {
+            loop {
+                // Made before the level is read, so that a fall in between still wakes it.
+                let fell = self.eased.notified();
+                if self.level() < PRESSURE_RELAY {
+                    return;
+                }
+                fell.await;
+            }
+        };
+        let _ = timeout(most, below).await;
     }
 }
 

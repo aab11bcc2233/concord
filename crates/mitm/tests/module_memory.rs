@@ -94,6 +94,7 @@ async fn adding_a_module_and_replacing_it_many_times_keeps_its_memory_bounded() 
     let mitm = Mitm::new(MitmEnv {
         ceilings: None,
         memory: None,
+        reclaims_memory: false,
         home: Arc::new(HomeDir::new(home.path())),
         dialer: Arc::new(NoDial),
         clock: Arc::new(UtcClock),

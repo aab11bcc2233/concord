@@ -30,6 +30,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::body::Body;
 use crate::capture::Cap;
 use crate::engine::{ALPN_H2, ALPN_HTTP1, Core, HANDSHAKE_TIMEOUT};
+use crate::rules::RuleAccess;
 use crate::script::ScriptDial;
 
 mod connect;
@@ -119,13 +120,18 @@ struct Ready {
 }
 
 #[derive(Default)]
-struct Activity {
+pub(crate) struct Activity {
     inflight: AtomicUsize,
     last: Mutex<Option<Instant>>,
     done: Notify,
 }
 
 impl Activity {
+    pub(crate) fn begin(self: &Arc<Self>) -> ActivityGuard {
+        self.inflight.fetch_add(1, Ordering::Relaxed);
+        ActivityGuard(self.clone())
+    }
+
     fn never_began(&self) -> bool {
         self.inflight.load(Ordering::Acquire) == 0 && lock(&self.last).is_none()
     }
@@ -151,6 +157,7 @@ pub(crate) struct Session {
     pub scheme: Scheme,
     pub host: String,
     pub flow: InterceptFlow,
+    pub rules: RuleAccess,
     pool: Mutex<HashMap<PoolKey, Vec<UpConn>>>,
     key_locks: Mutex<HashMap<PoolKey, Arc<tokio::sync::Mutex<()>>>>,
     ready: Mutex<Option<Ready>>,
@@ -174,6 +181,7 @@ impl Session {
         let tasks = core.tasks.with_stop(ended.clone());
         let per_request = scheme == Scheme::Http && core.shared.dialer.reads_http(&flow);
         Arc::new(Session {
+            rules: core.config.rules.access(),
             core,
             scheme,
             host,
@@ -197,8 +205,7 @@ impl Session {
     }
 
     pub fn begin_request(&self) -> ActivityGuard {
-        self.activity.inflight.fetch_add(1, Ordering::Relaxed);
-        ActivityGuard(self.activity.clone())
+        self.activity.begin()
     }
 
     pub fn spawn_relay(&self, relay: impl Future<Output = ()> + Send + 'static) {
@@ -519,7 +526,7 @@ impl Session {
             let guard = session.begin_request();
             session.handle(request, guard)
         });
-        let idle = idle_watch(self.activity.clone());
+        let idle = idle_watch(self.activity.clone(), IDLE_TIMEOUT);
         let replaced = &self.core.replaced;
         if h2 {
             let mut builder = server2::Builder::new(self.tasks.clone());
@@ -600,7 +607,8 @@ fn log_end(result: Result<(), hyper::Error>) {
     }
 }
 
-async fn idle_watch(activity: Arc<Activity>) {
+/// Ends once nothing of `activity` has been under way for `idle`.
+pub(crate) async fn idle_watch(activity: Arc<Activity>, idle: Duration) {
     let mut started = None;
     loop {
         if activity.inflight.load(Ordering::Acquire) > 0 {
@@ -609,7 +617,7 @@ async fn idle_watch(activity: Arc<Activity>) {
         }
         let now = Instant::now();
         let since = lock(&activity.last).unwrap_or_else(|| *started.get_or_insert(now));
-        let deadline = since + IDLE_TIMEOUT;
+        let deadline = since + idle;
         if now >= deadline {
             return;
         }
@@ -806,7 +814,7 @@ mod tests {
         let activity = Arc::new(Activity::default());
         activity.inflight.fetch_add(1, Ordering::AcqRel);
         let guard = ActivityGuard(activity.clone());
-        let watch = tokio::spawn(idle_watch(activity));
+        let watch = tokio::spawn(idle_watch(activity, IDLE_TIMEOUT));
         tokio::task::yield_now().await;
 
         tokio::time::advance(IDLE_TIMEOUT * 2).await;
@@ -834,7 +842,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn idle_watch_expires_a_session_that_never_received_a_request() {
         let activity = Arc::new(Activity::default());
-        let watch = tokio::spawn(idle_watch(activity));
+        let watch = tokio::spawn(idle_watch(activity, IDLE_TIMEOUT));
         tokio::task::yield_now().await;
 
         tokio::time::advance(IDLE_TIMEOUT - Duration::from_secs(1)).await;

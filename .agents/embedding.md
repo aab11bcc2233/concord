@@ -23,7 +23,7 @@ glue, its class names and attaching core threads to the JVM are the host's. `bin
 
 | Function | Purpose |
 |---|---|
-| `concord_start(on_thread_start, context)` | Build the core, once per process; the hook runs on every runtime thread first (a JVM host attaches it there). Also ignores SIGPIPE, which a `cdylib` does not get from a Rust runtime |
+| `concord_start(on_thread_start, on_thread_stop, context)` | Build the core, once per process. `on_thread_start` runs on every runtime thread before its first work (a JVM host attaches it there), `on_thread_stop` on that same thread after its last (and detaches it there); either may be null. Both run on many threads at once, and threads start and exit as long as the core runs. Also ignores SIGPIPE, which a `cdylib` does not get from a Rust runtime |
 | `concord_set_platform_host(host)` | Register the `ConcordPlatformHost` callbacks the core calls: `protect` for every outbound socket, and the uid and package behind a connection; null clears it. Android routes every socket of the VPN app into its VPN once it is established, sockets opened before then included, so a socket whose `protect` returns `false`, or that is opened while no host is set, is protected again when `tun.start` adopts the next VPN: set the host before it |
 
 `concord-ffi` adds the sessions of the same JSON-RPC server:
@@ -79,7 +79,9 @@ IPv6. A host that offers such a tunnel gives the system an IPv6 address and rout
 IPv4. An app that does not connect its UDP socket is not told of the answer and waits for its own timeout.
 
 MITM and scripts run in the extension under the limits of the iOS host profile (`docs/usage.md`, MITM In An iOS Packet
-Tunnel). Build the library with `cargo build --release --target aarch64-apple-ios -p concord-ios`. It allocates with
+Tunnel), which also has module rules built on demand and compiled scripts kept in files
+(`ResourceProfile::reclaims_memory`). Build the library with
+`cargo build --release --target aarch64-apple-ios -p concord-ios`. It allocates with
 jemalloc, set to give freed pages back at once: those the system allocator keeps for reuse leave the extension's
 footprint, then count again when the system compresses its memory. A build for the simulator keeps the system allocator,
 as jemalloc's configure does not know that target.

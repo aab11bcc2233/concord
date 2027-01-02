@@ -54,7 +54,7 @@ struct Rig {
 fn rig() -> Rig {
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().to_path_buf();
-    let runtime = QuickJs::new(Arc::new(HomeDir::new(&dir)), super::MAX_STORE);
+    let runtime = QuickJs::new(Arc::new(HomeDir::new(&dir)), super::MAX_STORE, false);
     Rig {
         runtime,
         _home: home,
@@ -122,6 +122,7 @@ fn grant() -> Grant {
         slot: Arc::new(slot),
         bodies: BodyPool::new(1 << 20),
         trust: TrustStore::new(&[], Vec::new()),
+        source: None,
     }
 }
 
@@ -1554,7 +1555,7 @@ async fn run_phases() {
         let context = Context::full(&shared).unwrap();
         context.with(|ctx| {
             eval(&ctx, &natives);
-            super::bytecode::run(&ctx, compiled).unwrap();
+            super::bytecode::run(&ctx, compiled.into()).unwrap();
         });
     });
     let fresh_runtime_bytecode = timed(rounds, || {
@@ -1562,7 +1563,7 @@ async fn run_phases() {
         let context = Context::full(&runtime).unwrap();
         context.with(|ctx| {
             eval(&ctx, &natives);
-            super::bytecode::run(&ctx, compiled).unwrap();
+            super::bytecode::run(&ctx, compiled.into()).unwrap();
         });
     });
     println!("MM-PHASE bytecode size: {} bytes", compiled.len());
@@ -1842,7 +1843,7 @@ async fn http_client_cross_origin_redirect_strips_credentials_and_custom_headers
 async fn a_compile_waits_its_turn_outside_the_pool_and_stays_within_its_limit() {
     let dir = tempfile::tempdir().unwrap();
     let home = Arc::new(HomeDir::new(dir.path()));
-    let js = QuickJs::new(home, super::MAX_STORE);
+    let js = QuickJs::new(home, super::MAX_STORE, false);
 
     let big_src = format!("const s = \"{}\"; $done({{}});", "a".repeat(256 * 1024));
     assert!(js.compile("big.js", big_src.as_bytes(), 32 * 1024).is_err());
@@ -1875,7 +1876,7 @@ async fn a_compile_waits_its_turn_outside_the_pool_and_stays_within_its_limit() 
 async fn quickjs_cancel_holds_script_permit_until_runtime_thread_exits() {
     let dir = tempfile::tempdir().unwrap();
     let pool = ScriptPool::new(16 << 20, 1);
-    let js = QuickJs::new(Arc::new(HomeDir::new(dir.path())), super::MAX_STORE);
+    let js = QuickJs::new(Arc::new(HomeDir::new(dir.path())), super::MAX_STORE, false);
     let program = js
         .compile("hold.js", b"console.log('hold'); $done({});", 0)
         .unwrap();

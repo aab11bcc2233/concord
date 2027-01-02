@@ -301,3 +301,27 @@ fn a_script_body_fits_a_buffer_the_section_made_smaller() {
     let (limits, _) = resolve_limits(raw, Some(&ceilings())).unwrap();
     assert_eq!(limits.script_body, 512 << 10);
 }
+
+#[tokio::test(start_paused = true)]
+async fn waiting_for_pressure_to_ease_ends_as_it_does_and_at_the_limit() {
+    let pressure = Pressure::default();
+    let limit = Duration::from_secs(3);
+    let waited = async |ease: Duration| {
+        pressure.set(PRESSURE_RELAY);
+        let started = tokio::time::Instant::now();
+        let eases = async {
+            tokio::time::sleep(ease).await;
+            pressure.set(PRESSURE_NO_SCRIPTS);
+        };
+        let wait = async {
+            pressure.eased(limit).await;
+            started.elapsed().as_secs()
+        };
+        tokio::join!(wait, eases).0
+    };
+    assert_eq!(waited(Duration::from_secs(1)).await, 1);
+    assert_eq!(waited(Duration::from_secs(9)).await, 3);
+    let started = tokio::time::Instant::now();
+    pressure.eased(limit).await;
+    assert!(started.elapsed().is_zero(), "nothing to wait for");
+}

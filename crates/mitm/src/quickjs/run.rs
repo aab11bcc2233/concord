@@ -27,7 +27,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use url::Url;
 
 use super::fetch::{Client, Fetch};
+use super::program::Compiled;
 use super::store::Store;
+use crate::rules::ScriptSource;
 use crate::script::{
     ConsoleSink, Grant, HeaderList, NotifySink, OUT_OF_MEMORY, ScriptError, ScriptInvocation,
     ScriptResponse, ScriptResult,
@@ -85,6 +87,7 @@ impl Drop for Cancel {
 
 struct Setup {
     program: Arc<Compiled>,
+    source: Option<ScriptSource>,
     input: String,
     body: Option<Body>,
     store: Arc<Store>,
@@ -330,11 +333,6 @@ fn input_body(
     invocation.body().map(read).transpose()
 }
 
-pub(super) struct Compiled {
-    pub(super) bytecode: Vec<u8>,
-    pub(super) quantumult: bool,
-}
-
 pub(super) async fn execute(
     program: Arc<Compiled>,
     store: Arc<Store>,
@@ -353,6 +351,7 @@ pub(super) async fn execute(
     };
     let setup = Setup {
         program,
+        source: grant.source,
         input: build_input(&invocation)?,
         body: input_body(&invocation, &grant.bodies)?,
         store,
@@ -615,7 +614,12 @@ fn call(ctx: &Ctx<'_>, name: &str, id: u32, reply: Option<CallbackArgs>) -> Resu
 
 fn run_thread(mut setup: Setup) -> Result<ScriptResult, ScriptError> {
     let fail = |message: String| ScriptError(message);
-    let prelude = super::bytecode::prelude(setup.program.quantumult).map_err(|e| fail(e.into()))?;
+    let program = setup.program.clone();
+    let prelude = super::bytecode::prelude(program.quantumult).map_err(|e| fail(e.into()))?;
+    // Before the runtime, so that compiling again has the run's share of memory to itself.
+    let bytecode = program
+        .bytecode(setup.source.take(), setup.memory_limit as usize)
+        .map_err(|err| fail(err.to_string()))?;
 
     let runtime = Runtime::new().map_err(|err| fail(err.to_string()))?;
     runtime.set_memory_limit(setup.memory_limit as usize);
@@ -641,8 +645,8 @@ fn run_thread(mut setup: Setup) -> Result<ScriptResult, ScriptError> {
     let started = context.with(|ctx| -> Result<(), String> {
         let installed = install(&ctx, &state, &setup, input, body).catch(&ctx);
         installed.map_err(|err| unready(describe(&err)))?;
-        super::bytecode::run(&ctx, prelude).map_err(|err| unready(err.into()))?;
-        match super::bytecode::run(&ctx, &setup.program.bytecode) {
+        super::bytecode::run(&ctx, prelude.into()).map_err(|err| unready(err.into()))?;
+        match super::bytecode::run(&ctx, bytecode) {
             Err(thrown) if state.done.borrow().is_none() => Err(thrown.into()),
             _ => Ok(()),
         }

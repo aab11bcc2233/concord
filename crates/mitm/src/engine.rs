@@ -454,6 +454,7 @@ impl Core {
             memory: heap,
             bodies: self.shared.bodies.clone(),
             trust: self.trust.clone(),
+            source: self.config.rules.source_of(script),
         };
         let events = self.shared.events.clone();
         let (connection, exchange) = (invocation.connection, invocation.exchange);

@@ -153,6 +153,7 @@ async fn per_exchange(body: usize, rules: serde_json::Value) -> Counts {
     let mitm = Mitm::new(MitmEnv {
         ceilings: None,
         memory: None,
+        reclaims_memory: false,
         home: Arc::new(HomeDir::new(home.path())),
         dialer: Arc::new(Origin(response.into())),
         clock: Arc::new(UtcClock),

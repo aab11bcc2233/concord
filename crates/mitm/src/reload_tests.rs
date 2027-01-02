@@ -741,7 +741,14 @@ async fn jq_slots_shared_across_production_reloads_and_enforces_tightened_limit(
     assert_eq!(engine1.core.shared.jq.slots.used(), 0);
 
     // Launch a held, timed-out jq job on gen 1's shared jq_slots (stays active until it exits).
-    let gen1_rules = engine1.core.config.rules.body_rewrites.clone();
+    let gen1_rules = engine1
+        .core
+        .config
+        .rules
+        .held()
+        .unwrap()
+        .body_rewrites
+        .clone();
     let pool = crate::body_pool::BodyPool::new(2048);
     let (content, entered, release) = crate::testing::content_held_at_first_rewrite(b"{}");
     let timed = tokio::time::timeout(
@@ -1025,7 +1032,11 @@ async fn rules_still_match_while_memory_pressure_lets_their_regexes_go() {
     });
     assert!(rig.config(rejecting).await.is_empty());
     let engine = rig.mitm.engine().unwrap();
-    let built = || engine.config().rules.url_rewrites[0].pattern.is_built();
+    let built = || {
+        engine.config().rules.held().unwrap().url_rewrites[0]
+            .pattern
+            .is_built()
+    };
     for (level, kept) in [(0, true), (2, false), (0, true)] {
         rig.mitm.set_pressure(0);
         let mut client = rig.client().await;

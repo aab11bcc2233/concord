@@ -29,6 +29,7 @@ fn env() -> (tempfile::TempDir, ParseEnv) {
             resources,
             scripts,
             ceilings: None,
+            reclaims_memory: false,
             regexes: Default::default(),
         },
     )

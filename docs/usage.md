@@ -296,6 +296,12 @@ scripts among them still wait for the one slot, and a `SCRIPT` rule that gets no
 `cron` script holds it, does not match. A body over a limit is logged as a warning here and listed in the capture as
 well.
 
+The rules that act on requests are checked in full when a profile is applied, but are in memory only while the
+connections MITM serves, decrypted or plain HTTP, use them: the first request builds them, and they go 60 s after the
+last connection that had a request ends. A request waits at most 10 s for that and then goes on without them. Compiled
+scripts are kept in temporary files and read at each run. A request still waiting when another profile takes over is
+ended.
+
 What the process takes as a whole is held in two steps:
 
 | Memory in use | What happens | Until |

@@ -139,6 +139,7 @@ impl MitmService {
             dialer: tunnel.upstream_dialer(),
             clock: Arc::new(DeviceClock),
             ceilings: resources.mitm,
+            reclaims_memory: resources.reclaims_memory,
             memory: resources
                 .memory
                 .map(MemoryBudget::thresholds)

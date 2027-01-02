@@ -25,7 +25,7 @@ impl Core {
         };
         let mut engine = Weak::new();
         let (embedded, _) =
-            concord_embed::Core::new(options, None, IosPlatform::new, |_, built| {
+            concord_embed::Core::new(options, None, None, IosPlatform::new, |_, built| {
                 engine = Arc::downgrade(built);
             })?;
         Ok(Core { embedded, engine })

@@ -391,8 +391,8 @@ pub(crate) fn target_from_def(
 
 impl crate::config::Config {
     pub(crate) fn script_names(&self) -> Vec<&str> {
-        self.rules
-            .scripts
+        self.scripts
+            .all()
             .iter()
             .map(|script| script.name.as_str())
             .collect()
@@ -541,11 +541,26 @@ pub(crate) fn rig_dialing(origin: SocketAddr, runtime: Option<Arc<dyn ScriptRunt
     rig_within(origin, runtime, None, None)
 }
 
+/// As `rig_for`, on a host that takes back the memory of what nothing uses.
+pub(crate) fn rig_reclaiming(server: &TestServer, runtime: Option<Arc<dyn ScriptRuntime>>) -> Rig {
+    with_ca(rig_of(server.addr, runtime, None, None, true))
+}
+
 pub(crate) fn rig_within(
     origin: SocketAddr,
     runtime: Option<Arc<dyn ScriptRuntime>>,
     ceilings: Option<HostCeilings>,
     memory: Option<crate::MemoryLine>,
+) -> Rig {
+    rig_of(origin, runtime, ceilings, memory, false)
+}
+
+fn rig_of(
+    origin: SocketAddr,
+    runtime: Option<Arc<dyn ScriptRuntime>>,
+    ceilings: Option<HostCeilings>,
+    memory: Option<crate::MemoryLine>,
+    reclaims_memory: bool,
 ) -> Rig {
     let home = tempfile::tempdir().unwrap();
     let dialer = TestDialer::new(origin);
@@ -553,6 +568,7 @@ pub(crate) fn rig_within(
     let env = MitmEnv {
         ceilings,
         memory,
+        reclaims_memory,
         home: Arc::new(HomeDir::new(home.path())),
         dialer: dialer.clone(),
         clock: Arc::new(UtcClock),

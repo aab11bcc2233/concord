@@ -3161,6 +3161,7 @@ async fn mitm_starts_on_its_default_limits_and_rejects_invalid_ones() {
         MitmEnv {
             ceilings: None,
             memory: None,
+            reclaims_memory: false,
             home: Arc::new(HomeDir::new(home.path())),
             dialer: TestDialer::new(server.addr),
             clock: Arc::new(UtcClock),
@@ -3370,6 +3371,7 @@ async fn committed_background_compile_queues_behind_busy_slot_and_installs_after
     let mitm = Arc::new(Mitm::new(MitmEnv {
         ceilings: None,
         memory: None,
+        reclaims_memory: false,
         home,
         dialer: TestDialer::new(server.addr),
         clock: Arc::new(UtcClock),
@@ -3573,6 +3575,7 @@ async fn cancelled_compile_does_not_pollute_program_cache_or_overwrite_newer_gen
     let env = MitmEnv {
         ceilings: None,
         memory: None,
+        reclaims_memory: false,
         home,
         dialer: TestDialer::new(server.addr),
         clock: Arc::new(UtcClock),
@@ -3946,6 +3949,7 @@ async fn wire_overflow_bypasses_noop_scripts_and_preserves_h1_h2_framing_trailer
         MitmEnv {
             ceilings: None,
             memory: None,
+            reclaims_memory: false,
             home,
             dialer,
             clock: Arc::new(UtcClock),
@@ -5070,7 +5074,7 @@ mod returned_bodies {
         let rig = rig_for(&server, None);
         returning(&rig, "http-response", "$done({body: 'y'})").await;
         let core = rig.mitm.engine().unwrap().core.clone();
-        let mut scripts = core.config.rules.scripts.iter();
+        let mut scripts = core.config.scripts.all().iter();
         let script = scripts.find(|script| script.name == "S").unwrap();
         let dial = Arc::new(crate::quickjs::tests::Loopback(None));
         let mut invocation = crate::script::ScriptInvocation::base(dial);
