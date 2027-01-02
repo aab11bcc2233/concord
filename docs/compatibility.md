@@ -25,7 +25,9 @@ Concord](#rejected-only-by-concord).
 
 **When a profile is rejected,** a core running its own profile keeps the config it runs, as mihomo does. Under a host,
 or with nothing running, the built-in empty config runs instead and refuses every connection until a profile applies;
-hijacked DNS queries are still answered, and the core's own downloads and probes still go out.
+hijacked DNS queries are still answered, and the core's own downloads and probes still go out. One refusal leaves what
+runs as it is, under a host too: a Tailscale inbound port that one of the core's own listeners holds. The working
+`config.yaml` stays as it was in every case.
 
 **In a proxy provider,** a node that would reject the profile fails that update when it comes from a file or a download:
 the provider keeps the nodes it had, or stays empty if it had none. In the profile's own `payload` it rejects the
@@ -199,6 +201,7 @@ have is ignored without an entry, as in mihomo.
 | A client of a v2 or v3 `shadow-tls` listener that sends no ClientHello | Waited for | Closed 15 s after it connected, the bound every listener puts on a handshake. Once the hello is in, a client stays with the handshake server as long as it likes, as in mihomo |
 | A `shadow-tls` handshake that comes back to the same server | Relayed on, one hop after another, since the handshake flow has no source for the loopback check | Refused at the second hop: the handshake flow carries the client's address, so `SRC-IP` rules match it too |
 | The ClientHello of a v2 or v3 `shadow-tls` node without `client-fingerprint` | Go's own | Chrome's, as with `client-fingerprint: chrome` |
+| `support-x25519mlkem768` left out of a node's `reality-opts` | `false`: the X25519MLKEM768 key share is taken out of the fingerprint's ClientHello | `true`: the share stays, as in Xray and sing-box, because Xray servers from 26.9.9 refuse a hello without it. It changes only the fingerprints that have the share: `chrome`, `firefox` and `safari`, also when `random` picks them. A REALITY server that knows only X25519, as Xray did before 25.5.16 and mihomo before 1.19.9, then fails the handshake if its `dest` chooses X25519MLKEM768; set `false` for a node on such a server |
 | The time window of a `vmess` listener | 120 s either side of the system clock | 120 s either side of the core's clock, which `ntp` corrects |
 | `simple-obfs` server HTTP body, `Date`, and long TLS SNI | Accepts folded header lines, buffers `req.Body` with `io.ReadAll` (accepting `Transfer-Encoding: chunked`), formats `Date` in the host's local timezone, and skips TLS SNI with a fixed 256-byte buffer (misaligning on SNI over 256 bytes) | Streams bytes past the HTTP head directly without allocating for `Content-Length`, rejects `Transfer-Encoding` from HTTP/1.1 (and `HTTP/0.0`, framed as 1.1), `chunked` included, and folded header lines (`simple-obfs` clients send neither), formats `Date` in UTC `GMT` per RFC 9110 §5.6.7, and stream-skips TLS SNI values longer than 256 bytes |
 | UDP carried over a TCP server connection (`vmess`, `vless`, `trojan`, `anytls`, and `shadowsocks` over UoT or mux) routed `DIRECT` | Checked against the `DIRECT` UDP loopback port table by the client's TCP source port, so a local client whose TCP port equals an active `DIRECT` UDP port is rejected | Checked against the TCP loopback table instead; only true TCP loops are rejected |

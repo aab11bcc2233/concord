@@ -3,6 +3,7 @@ mod deadline;
 mod hardening;
 mod mesh;
 mod query_log;
+mod quic_close;
 pub(super) mod scripts;
 mod shared_dial;
 pub(super) mod support;

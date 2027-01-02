@@ -20,7 +20,7 @@ const ALPN: &str = "h3";
 type Requests = h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>;
 
 struct Session {
-    _endpoint: quinn::Endpoint,
+    endpoint: quinn::Endpoint,
     conn: quinn::Connection,
     requests: Requests,
 }
@@ -84,7 +84,7 @@ impl Doh3Client {
             let _ = driver.wait_idle().await;
         });
         Ok(Session {
-            _endpoint: endpoint,
+            endpoint,
             conn,
             requests,
         })
@@ -153,6 +153,7 @@ impl Client for Doh3Client {
 fn close(session: Option<Arc<Session>>) {
     if let Some(session) = session {
         session.conn.close(0u32.into(), b"");
+        session.endpoint.close(0u32.into(), b"");
     }
 }
 

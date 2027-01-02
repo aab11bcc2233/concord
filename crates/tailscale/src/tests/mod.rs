@@ -1,5 +1,6 @@
 //! Whole nodes against the fake control server and relay, over loopback.
 
+mod idle;
 mod lock;
 mod login;
 mod network;
@@ -110,6 +111,8 @@ struct Machine {
     ephemeral: bool,
     accept_routes: bool,
     exit_node: String,
+    /// Whether its nodes hear UDP, unlike those on [`DeafUdp`].
+    hears_udp: bool,
 }
 
 impl Machine {
@@ -123,6 +126,7 @@ impl Machine {
             ephemeral: false,
             accept_routes: false,
             exit_node: String::new(),
+            hears_udp: false,
         }
     }
 
@@ -148,7 +152,11 @@ impl Machine {
     fn start(&self) -> Running {
         let tracker = TaskTracker::new();
         let tasks = Tasks::current(tracker.clone(), CancellationToken::new());
-        let env = Arc::new(DeafUdp(self.env.clone()));
+        let env: Arc<dyn Env> = if self.hears_udp {
+            self.env.clone()
+        } else {
+            Arc::new(DeafUdp(self.env.clone()))
+        };
         let stop = CancellationToken::new();
         let Started {
             node,

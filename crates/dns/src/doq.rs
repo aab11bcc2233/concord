@@ -123,6 +123,8 @@ impl Client for DoqClient {
 
 fn close(session: Option<Arc<Session>>) {
     if let Some(session) = session {
-        session.1.close(0u32.into(), b"");
+        let (endpoint, conn) = &*session;
+        conn.close(0u32.into(), b"");
+        endpoint.close(0u32.into(), b"");
     }
 }
