@@ -13,7 +13,7 @@ use concord_common::intercept::{
     ConnTag, HeldConn, InterceptFlow, Route, RuleLabel, UpstreamRequest,
 };
 use concord_common::sync::lock;
-use concord_common::{BoxStream, Decryption, Tasks, Undecrypted};
+use concord_common::{BoxStream, Decryption, FlowProtocol, Tasks, Undecrypted};
 use hyper::client::conn::{http1 as client1, http2 as client2};
 use hyper::server::conn::{http1 as server1, http2 as server2};
 use hyper::service::service_fn;
@@ -205,23 +205,37 @@ impl Session {
         lock(&self.relays).push(self.tasks.spawn(relay));
     }
 
-    fn is_own_server(&self, host: &str, port: u16) -> bool {
+    fn is_own_address(&self, host: &str, port: u16) -> bool {
         port == self.flow.port && host.eq_ignore_ascii_case(&self.host)
+    }
+
+    fn is_own_server(&self, https: bool, host: &str, port: u16) -> bool {
+        https == self.https() && self.is_own_address(host, port)
     }
 
     /// The client connection's flow for the server it came for, so that it is
     /// routed as it would be undecrypted, and a copy pointed at any other
     /// address a rewrite sends a request to.
-    pub fn upstream_flow(&self, host: &str, port: u16) -> InterceptFlow {
-        if self.is_own_server(host, port) {
+    fn flow_to(&self, host: &str, port: u16) -> InterceptFlow {
+        if self.is_own_address(host, port) {
             return self.flow.clone();
         }
         self.flow.retarget(host, port)
     }
 
+    pub fn upstream_flow(&self, https: bool, host: &str, port: u16) -> InterceptFlow {
+        let mut flow = self.flow_to(host, port);
+        flow.carries = Some(if https {
+            FlowProtocol::Https
+        } else {
+            FlowProtocol::Http
+        });
+        flow
+    }
+
     /// The connection `connect` opened, when a request to `host` and `port` would go out on it.
-    pub(crate) fn opened_for(&self, host: &str, port: u16) -> Option<u64> {
-        if self.per_request.load(Ordering::Relaxed) || !self.is_own_server(host, port) {
+    pub(crate) fn opened_for(&self, https: bool, host: &str, port: u16) -> Option<u64> {
+        if self.per_request.load(Ordering::Relaxed) || !self.is_own_server(https, host, port) {
             return None;
         }
         lock(&self.opened).as_ref().map(|conn| conn.seq)
@@ -262,9 +276,10 @@ impl Session {
 
     /// Whether a request to `host` and `port` is routed on its own: the session's route
     /// could leave it elsewhere, or it goes to a server a rewrite chose.
-    pub fn routes_apart(&self, host: &str, port: u16) -> bool {
+    pub fn routes_apart(&self, https: bool, host: &str, port: u16) -> bool {
         self.per_request.load(Ordering::Relaxed)
-            || !self.is_own_server(host, port) && self.core.shared.dialer.reads_http(&self.flow)
+            || !self.is_own_server(https, host, port)
+                && self.core.shared.dialer.reads_http(&self.flow)
     }
 
     /// Shows `chain` on the exchange and lists a connection that never opened, closed at once.
@@ -285,12 +300,11 @@ impl Session {
     /// listing a failed dial under the exchange as a connection of its own.
     async fn dial(
         &self,
-        host: &str,
-        port: u16,
+        key: &PoolKey,
         cap: &Cap,
         routed: Option<&mut Routed>,
     ) -> io::Result<(BoxStream, Option<Arc<ConnTag>>, Arc<Hop>)> {
-        let flow = self.upstream_flow(host, port);
+        let flow = self.upstream_flow(key.https, &key.host, key.port);
         let dialer = &self.core.shared.dialer;
         let request = UpstreamRequest {
             flow: flow.clone(),
@@ -332,8 +346,7 @@ impl Session {
         let mut slot = lock(&self.ready);
         let ready = slot.as_ref()?;
         let negotiated_h2 = ready.tls.get_ref().1.alpn_protocol() == Some(ALPN_H2.as_bytes());
-        let fits = key.https
-            && self.is_own_server(&key.host, key.port)
+        let fits = self.is_own_server(key.https, &key.host, key.port)
             && key
                 .route
                 .as_ref()
@@ -363,7 +376,7 @@ impl Session {
             let conn = self.start(ready.tls, h2, ready.conn, ready.hop).await?;
             return Ok(self.register(key, conn, cap));
         }
-        let (stream, upstream, hop) = self.dial(&key.host, key.port, cap, routed).await?;
+        let (stream, upstream, hop) = self.dial(key, cap, routed).await?;
         cap.attach(upstream.as_ref());
         let conn = if key.https {
             let protocols: &[&str] = if http1 {
@@ -615,7 +628,9 @@ pub(crate) struct SessionDial {
 #[async_trait]
 impl ScriptDial for SessionDial {
     async fn dial(&self, host: &str, port: u16) -> io::Result<BoxStream> {
-        let flow = self.session.upstream_flow(host, port);
+        let mut flow = self.session.flow_to(host, port);
+        // What a script opens here is its own to choose.
+        flow.carries = None;
         self.session
             .core
             .shared

@@ -113,7 +113,12 @@ pub(super) async fn held_nameserver(open: Arc<Semaphore>) -> (u16, Arc<AtomicUsi
 /// network's own lookups.
 fn dialers(engine: &Engine) -> (Arc<dyn UpstreamDialer>, Arc<dyn UpstreamDialer>) {
     let runtime = engine.runtime().unwrap();
-    let begin = |tunnel: Weak<dyn UpstreamTunnel>| tunnel.upgrade().unwrap().begin();
+    let begin = |tunnel: Weak<dyn UpstreamTunnel>| {
+        tunnel
+            .upgrade()
+            .unwrap()
+            .begin(concord_common::FlowProtocol::Other)
+    };
     (
         begin(runtime.upstreams.general()),
         begin(runtime.upstreams.own()),
@@ -4775,6 +4780,7 @@ impl ClaimRig {
             port: 80,
             timing: ConnTiming::default(),
             dns_queries: Vec::new(),
+            carries: None,
         };
         let request = UpstreamRequest {
             flow,

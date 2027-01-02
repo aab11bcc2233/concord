@@ -70,6 +70,7 @@ The control crates take what they need below `api` from the crate that owns it: 
    the client speaks before the server (`tunnel/src/tcp/silent.rs`); that dial is then used only if the flow is handed
    back after it connected.
 5. Route and dial, overlapped with reading the client's first bytes: the route program resolves IP and process lazily,
+   and a `PROTOCOL` rule it reaches waits for those bytes (`tunnel/src/opening.rs`);
    groups resolve to a leaf, the leaf's `Outbound::connect` dials through `Sockets`. The flow is dialed once, except
    where step 4 says otherwise, under a 5 s deadline. Within it, `net/src/dial.rs` tries each resolved address of the
    target or server (in order, all at once with `tcp-concurrent`; with both families the preferred one has 300 ms to

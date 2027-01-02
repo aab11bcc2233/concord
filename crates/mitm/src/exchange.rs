@@ -359,7 +359,7 @@ impl Session {
             return;
         }
         target.cap.answered(answer);
-        let flow = self.upstream_flow(&target.url.host, target.url.port);
+        let flow = self.upstream_flow(target.url.https, &target.url.host, target.url.port);
         let chain = [Arc::<str>::from(match answer {
             AnsweredBy::Reject => "REJECT",
             AnsweredBy::Redirect => "REDIRECT",
@@ -382,7 +382,7 @@ impl Session {
         target: &'a Target,
     ) -> impl Future<Output = Result<Option<Routed>, Unsent>> + Send + 'a {
         let apart = self
-            .routes_apart(&out.url.host, out.url.port)
+            .routes_apart(out.url.https, &out.url.host, out.url.port)
             .then(|| (out.url.clone(), http_facts(out)));
         async move {
             match apart {
@@ -398,7 +398,7 @@ impl Session {
         http: Arc<HttpFacts>,
         target: &Target,
     ) -> Result<Option<Routed>, Unsent> {
-        let flow = self.upstream_flow(&url.host, url.port);
+        let flow = self.upstream_flow(url.https, &url.host, url.port);
         let dialer = &self.core.shared.dialer;
         let request = UpstreamRequest {
             flow: flow.clone(),

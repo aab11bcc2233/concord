@@ -670,6 +670,7 @@ mod tests {
                     });
                     state.process_looked_up = true;
                 }
+                Step::NeedProtocol => state.protocol_looked_up = true,
                 Step::NeedScript { id, name } => {
                     state.scripts.push((id, flow.scripts.contains(&name)));
                 }

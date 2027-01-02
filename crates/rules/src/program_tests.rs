@@ -1760,11 +1760,11 @@ fn a_broken_url_run_matches_lone_rule_http_need_and_error_order() {
         let merged = RuleSet::from_entries(Behavior::Classical, &entries, &kit.env(8));
         let lone = RuleSet::from_entries(Behavior::Classical, &entries, &kit.env(1000));
         assert_eq!(
-            merged.set.reads_http(),
-            lone.set.reads_http(),
+            merged.set.reads().http,
+            lone.set.reads().http,
             "classical bad_at={bad_at}"
         );
-        assert!(merged.set.reads_http(), "classical bad_at={bad_at}");
+        assert!(merged.set.reads().http, "classical bad_at={bad_at}");
         for parsed in [&merged, &lone] {
             assert_eq!(parsed.set.count(), 7, "classical bad_at={bad_at}");
             assert_eq!(parsed.warnings.len(), 1, "classical bad_at={bad_at}");

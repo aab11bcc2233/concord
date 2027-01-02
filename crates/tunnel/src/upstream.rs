@@ -377,6 +377,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_decrypted_request_matches_the_protocol_its_flow_carries() {
+        use concord_common::FlowProtocol::{Http, Https};
+        for (carries, rule) in [(Some(Https), 0), (Some(Http), 1), (None, 2)] {
+            let table = ConnTable::new(Arc::new(NullSink), crate::test_tasks());
+            let tunnel =
+                Tunnel::with_udp_flows(table, LoopbackGuard::new(false), crate::test_tasks(), None);
+            let runtime = test_runtime_with_profile(
+                &tunnel,
+                tunnel.inner(),
+                GateOutbound::arc(false, []),
+                Dispatcher::new(DispatcherConfig::default()),
+                crate::udp::tests::lifecycle::profile_of(
+                    "rules: ['PROTOCOL,HTTPS,DIRECT', 'PROTOCOL,HTTP,DIRECT', 'MATCH,DIRECT']",
+                ),
+            );
+            runtime.program.set_stats_enabled(true);
+            tunnel.set_live(crate::runtime::LiveOptions::default());
+            let meta = FlowMeta {
+                dscp: 0,
+                network: concord_common::Network::Tcp,
+                inbound: InboundInfo::new(InboundKind::Socks5),
+                src: "10.0.0.1:40000".parse().unwrap(),
+                dst: Address::new("192.0.2.1", 443),
+            };
+            let mut flow = InterceptFlow::to_dst(meta, ConnTiming::default());
+            flow.carries = carries;
+            let request = UpstreamRequest {
+                flow,
+                hold: false,
+                retry: false,
+                http: None,
+            };
+            let _ = tunnel.upstream_dialer().dial(request).await;
+            let rules = runtime.program.rules_activity();
+            let matched = rules.iter().position(|rule| rule.hit_count > 0);
+            assert_eq!(matched, Some(rule), "{carries:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn an_intercepted_address_is_dialed_by_the_name_that_overrode_it() {
         assert_eq!(
             dialed_for(Address::new("203.0.113.7", 443), true).await,

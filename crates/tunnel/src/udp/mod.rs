@@ -511,6 +511,7 @@ pub(crate) mod tests {
     mod expiry;
     mod lend;
     pub(crate) mod lifecycle;
+    mod protocol;
     mod quic_block;
 
     #[tokio::test]

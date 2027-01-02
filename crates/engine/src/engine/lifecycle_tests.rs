@@ -687,6 +687,7 @@ rules:
             port: 80,
             timing: ConnTiming::default(),
             dns_queries: Vec::new(),
+            carries: None,
         };
         let offer = serve_mitm(&engine, flow, server, req);
         let mut resp = Vec::new();
@@ -1624,6 +1625,7 @@ async fn mitm_large_map_local_file_stays_on_disk_while_the_old_engine_serves_acr
             port: 80,
             timing: ConnTiming::start(),
             dns_queries: Vec::new(),
+            carries: None,
         }
     };
     let empty_setup = || SetupRequest {
@@ -2985,6 +2987,7 @@ async fn an_apply_hands_the_hosts_trust_to_the_section_it_publishes() {
         port: 443,
         timing: ConnTiming::default(),
         dns_queries: Vec::new(),
+        carries: None,
     };
 
     // QUIC is dropped only for a host whose TLS would be decrypted.
@@ -3340,6 +3343,7 @@ async fn a_large_local_map_file_applied_again_is_answered_from_the_last_apply() 
         port: 80,
         timing: ConnTiming::start(),
         dns_queries: Vec::new(),
+        carries: None,
     };
     let home = tempfile::tempdir().unwrap();
     let resources = home

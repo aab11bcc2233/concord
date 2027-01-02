@@ -6,7 +6,7 @@ mod composition;
 pub use composition::{SubRuleError, resolve_sub_target, sub_rule_section, verify_sub_rules};
 
 use concord_common::domain::lowercase;
-use concord_common::{InboundKind, RuleKind};
+use concord_common::{FlowProtocol, InboundKind, RuleKind};
 
 use crate::error::{ConfigError, Result};
 use crate::filter;
@@ -78,6 +78,8 @@ pub enum Cond {
     UrlRegex(String),
     /// A `*`/`?` pattern over the request's User-Agent header, case-sensitive.
     UserAgent(String),
+    /// Left undecided by a flow that does not tell in time what it carries.
+    Protocol(FlowProtocol),
     And(Vec<Cond>),
     Or(Vec<Cond>),
     Not(Box<Cond>),
@@ -148,6 +150,7 @@ impl Cond {
             Cond::RematchName(_) => RuleKind::RematchName,
             Cond::UrlRegex(_) => RuleKind::UrlRegex,
             Cond::UserAgent(_) => RuleKind::UserAgent,
+            Cond::Protocol(_) => RuleKind::Protocol,
             Cond::Script { .. } => RuleKind::Script,
             Cond::And(_) => RuleKind::And,
             Cond::Or(_) => RuleKind::Or,
@@ -336,6 +339,7 @@ pub const T1_RULE_TYPES: &[&str] = &[
     "REMATCH-NAME",
     "URL-REGEX",
     "USER-AGENT",
+    "PROTOCOL",
     "SCRIPT",
 ];
 
@@ -570,6 +574,17 @@ fn is_in_type(name: &str) -> bool {
     matches!(name, "SUDOKU" | "SOCKS") || InboundKind::ALL.iter().any(read)
 }
 
+pub(crate) fn protocol(name: &str) -> Result<Cond> {
+    Ok(match name.to_ascii_uppercase().as_str() {
+        "TCP" => Cond::Network(NetworkKind::Tcp),
+        "UDP" => Cond::Network(NetworkKind::Udp),
+        _ => Cond::Protocol(
+            FlowProtocol::named(name)
+                .ok_or_else(|| ConfigError::new(format!("unsupported protocol: {name}")))?,
+        ),
+    })
+}
+
 fn build_cond(parts: &RuleParts<'_>, remaining: usize) -> Result<Cond> {
     let remaining = descend(remaining)?;
     let (kind, payload) = (parts.kind.as_ref(), parts.payload.as_ref());
@@ -667,6 +682,7 @@ fn build_cond(parts: &RuleParts<'_>, remaining: usize) -> Result<Cond> {
             Cond::UrlRegex(owned())
         }
         "USER-AGENT" => Cond::UserAgent(owned()),
+        "PROTOCOL" => protocol(payload)?,
         "SCRIPT" => Cond::Script {
             name: owned(),
             requires_resolve: parts.params.contains(&REQUIRES_RESOLVE),
@@ -787,6 +803,19 @@ mod tests {
             ok("AND,((REMATCH-NAME,first),(NETWORK,tcp)),DIRECT").cond,
             Cond::And(_)
         ));
+    }
+
+    #[test]
+    fn a_protocol_is_a_network_or_what_a_flow_carries() {
+        for (name, cond) in [
+            ("TCP", Cond::Network(NetworkKind::Tcp)),
+            ("udp", Cond::Network(NetworkKind::Udp)),
+            ("https", Cond::Protocol(FlowProtocol::Https)),
+            ("DOH3", Cond::Protocol(FlowProtocol::Doh3)),
+        ] {
+            assert_eq!(ok(&format!("PROTOCOL,{name},DIRECT")).cond, cond, "{name}");
+        }
+        assert!(err("PROTOCOL,GOPHER,DIRECT").contains("unsupported protocol: GOPHER"));
     }
 
     #[test]
@@ -1059,6 +1088,6 @@ mod tests {
 
     #[test]
     fn thirty_nine_types_are_known() {
-        assert_eq!(rule_type_names().count(), 40);
+        assert_eq!(rule_type_names().count(), 41);
     }
 }

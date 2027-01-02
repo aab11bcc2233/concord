@@ -1,13 +1,14 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use arc_swap::ArcSwapOption;
-use concord_common::RuleKind;
 use concord_common::sync::lock;
+use concord_common::{Network, RuleKind};
 use indexmap::IndexMap;
 use smallvec::SmallVec;
 
 use crate::geo::{GeoError, GeoFile, GeoStore};
+use crate::need::{Reads, network_bit};
 use crate::prog::Prog;
 use crate::ruleset::{RuleSetHandle, RuleSetStore};
 use crate::run::{Frame, Run};
@@ -46,6 +47,8 @@ pub enum Step<'p> {
     Done,
     NeedIp,
     NeedProcess,
+    /// What the client sends first, for a PROTOCOL rule.
+    NeedProtocol,
     /// The verdict of a rule script, which goes into `RouteState::scripts` under `id`.
     NeedScript {
         id: u32,
@@ -127,8 +130,9 @@ pub struct RouteProgram {
     /// The rule sets that are or may turn out classical, once each: only their contents can
     /// ask for the HTTP request.
     pub(crate) classical: Box<[Arc<RuleSetHandle>]>,
-    /// Some rule reads an HTTP request: URL-REGEX or USER-AGENT.
-    pub(crate) http: bool,
+    /// What its own rules read, its sets' aside.
+    pub(crate) reads: Reads,
+    pub(crate) set_openings: Arc<AtomicU8>,
     pub(crate) deferred_geo: Box<[GeoFile]>,
     /// The rule scripts by the index `Node::Script` names them with.
     pub(crate) scripts: Box<[Box<str>]>,
@@ -229,7 +233,14 @@ impl RouteProgram {
 
     /// Whether a rule of its own or of one of its sets reads an HTTP request.
     pub fn reads_http(&self) -> bool {
-        self.http || self.classical.iter().any(|set| set.load().reads_http())
+        self.reads.http || self.classical.iter().any(|set| set.load().reads().http)
+    }
+
+    /// Whether a rule of its own, or of a set loaded since, asks what a client of `network` opens
+    /// with.
+    pub fn reads_protocol(&self, network: Network) -> bool {
+        let read = self.reads.opening | self.set_openings.load(Ordering::Relaxed);
+        read & network_bit(network) != 0
     }
 
     pub fn rule_at(&self, rule: RuleRef) -> RuleInfo<'_> {

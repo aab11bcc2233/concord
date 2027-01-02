@@ -39,4 +39,6 @@ mod differential;
 #[cfg(test)]
 mod program_tests;
 #[cfg(test)]
+mod protocol_tests;
+#[cfg(test)]
 mod testkit;

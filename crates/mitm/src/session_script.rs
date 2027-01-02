@@ -158,7 +158,7 @@ impl Session {
         invocation.connection = target
             .cap
             .connection()
-            .or_else(|| self.opened_for(&target.url.host, target.url.port));
+            .or_else(|| self.opened_for(target.url.https, &target.url.host, target.url.port));
         invocation.exchange = target.cap.exchange();
         invocation
     }

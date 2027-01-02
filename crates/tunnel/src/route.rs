@@ -516,6 +516,10 @@ async fn walk_rules<'a>(
                 state.process = flow.process.clone();
                 state.process_looked_up = true;
             }
+            Step::NeedProtocol => {
+                state.protocol = flow.read_protocol().await;
+                state.protocol_looked_up = true;
+            }
             Step::NeedScript { id, name } => {
                 if flow.cached_only {
                     return Err(io::Error::other("a rule script may ask the network"));

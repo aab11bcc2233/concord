@@ -2,6 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::FlowProtocol;
 use crate::addr::{Address, Host, Network};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -286,6 +287,9 @@ pub struct RouteState {
     pub special_rules: Option<Arc<str>>,
     pub rematch_name: Option<Arc<str>>,
     pub http: Option<Arc<HttpFacts>>,
+    /// `None` until it is read, and after that when the flow did not tell in time.
+    pub protocol: Option<FlowProtocol>,
+    pub protocol_looked_up: bool,
     /// The verdicts of the rule scripts asked so far, by the program's index of each script.
     pub scripts: Vec<(u32, bool)>,
 }

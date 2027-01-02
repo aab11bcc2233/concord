@@ -6,6 +6,7 @@ mod fixed;
 mod flow;
 mod inner;
 mod metered;
+mod opening;
 mod route;
 mod runtime;
 mod smart;

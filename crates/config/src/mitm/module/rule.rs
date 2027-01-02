@@ -500,13 +500,11 @@ fn translate(kind: &str, payload: &str, depth: usize) -> Result<(String, bool), 
     match kind {
         "AND" | "OR" | "NOT" => return logical(kind, payload, depth + 1),
         "PROTOCOL" => {
-            let network = match payload.trim().to_ascii_uppercase().as_str() {
-                "TCP" => "TCP",
-                "UDP" => "UDP",
-                "QUIC" if depth > 0 => "UDP",
-                _ => return Err((IgnoreReason::RuleType, Some(format!("PROTOCOL,{payload}")))),
+            let rule = format!("PROTOCOL,{}", unquote(payload.trim()));
+            return match crate::rule::protocol(unquote(payload.trim())) {
+                Ok(_) => Ok((rule, false)),
+                Err(_) => Err((IgnoreReason::RuleType, Some(rule))),
             };
-            return Ok((format!("NETWORK,{network}"), false));
         }
         _ => {}
     }
@@ -698,10 +696,29 @@ mod tests {
         assert_eq!(
             rule("OR,((AND,((DOMAIN,a.test),(PROTOCOL,QUIC))),(SRC-IP,10.0.0.0/8)),proxy"),
             (
-                "OR,((AND,((DOMAIN,a.test),(NETWORK,UDP))),(SRC-IP-CIDR,10.0.0.0/8))".into(),
+                "OR,((AND,((DOMAIN,a.test),(PROTOCOL,QUIC))),(SRC-IP-CIDR,10.0.0.0/8))".into(),
                 Policy::Named("PROXY".into()),
                 false
             )
+        );
+    }
+
+    #[test]
+    fn protocol_keeps_every_value_alone_and_in_a_logical_rule() {
+        for value in [
+            "HTTP", "HTTPS", "TCP", "UDP", "QUIC", "STUN", "DOH", "DOH3", "DOQ", "DOT", "DNS",
+            "MTProto",
+        ] {
+            for line in [
+                format!("PROTOCOL,{value}"),
+                format!("AND,((DOMAIN,a.test),(PROTOCOL,{value}))"),
+            ] {
+                assert_eq!(rule(&format!("{line},REJECT")).0, line);
+            }
+        }
+        assert_eq!(
+            rule("AND,((DOMAIN,a.test),(DEST-PORT,443),(NOT,((PROTOCOL,HTTPS)))),REJECT").0,
+            "AND,((DOMAIN,a.test),(DST-PORT,443),(NOT,((PROTOCOL,HTTPS))))"
         );
     }
 
@@ -710,7 +727,7 @@ mod tests {
         for (line, reason) in [
             ("FINAL,DIRECT", IgnoreReason::FinalRule),
             ("SUBNET,SSID:home,DIRECT", IgnoreReason::DeviceRule),
-            ("PROTOCOL,QUIC,REJECT", IgnoreReason::RuleType),
+            ("PROTOCOL,GOPHER,REJECT", IgnoreReason::RuleType),
             ("DOMAIN,a.test,${policy}", IgnoreReason::Policy),
             ("IP-CIDR,300.0.0.1/8,DIRECT", IgnoreReason::Unreadable),
             (

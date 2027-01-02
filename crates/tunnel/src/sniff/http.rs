@@ -2,6 +2,7 @@ use std::net::IpAddr;
 
 use concord_common::addr::split_inner_host_port;
 use concord_common::domain::lowercase;
+use concord_common::http_text::is_token;
 
 use super::dispatcher::DataSniffer;
 use super::error::SniffError;
@@ -11,6 +12,7 @@ const METHODS: [&[u8]; 9] = [
     b"GET", b"POST", b"HEAD", b"PUT", b"DELETE", b"OPTIONS", b"CONNECT", b"PATCH", b"TRACE",
 ];
 
+const H1_VERSION: &[u8] = b"HTTP/1.";
 pub(super) const H2_CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 pub(super) const H2_FRAME_HEADER_LEN: usize = 9;
 pub(super) const H2_DEFAULT_MAX_FRAME_SIZE: usize = 1 << 14;
@@ -69,6 +71,26 @@ fn is_method_prefix(prefix: &[u8]) -> bool {
             .get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
     })
+}
+
+/// Whether `data` opens an HTTP connection, `None` while it is too short to tell.
+pub(crate) fn opens_http(data: &[u8]) -> Option<bool> {
+    let preface = data.get(..H2_CLIENT_PREFACE.len()).unwrap_or(data);
+    if H2_CLIENT_PREFACE.starts_with(preface) {
+        return (preface.len() == H2_CLIENT_PREFACE.len()).then_some(true);
+    }
+    let mut parts = data.splitn(3, |byte| *byte == b' ');
+    let method = parts.next()?;
+    let target = parts.next().unwrap_or_default();
+    let version = parts.next();
+    let version = version.map(|version| version.get(..H1_VERSION.len()).unwrap_or(version));
+    if !is_token(method)
+        || target.iter().any(|byte| *byte <= b' ' || *byte == 0x7f)
+        || version.is_some_and(|version| target.is_empty() || !H1_VERSION.starts_with(version))
+    {
+        return Some(false);
+    }
+    (version == Some(H1_VERSION)).then_some(true)
 }
 
 fn leading_char(data: &[u8]) -> Option<(char, usize)> {

@@ -20,7 +20,7 @@ use super::{DomainMatch, IpMatch};
 /// Bounds the per-connection read-ahead: it covers the HTTP/2 preface and
 /// several default-sized frames while keeping lengths read from untrusted
 /// headers bounded.
-pub(super) const MAX_SNIFF_BUFFER: usize = 64 * 1024;
+pub(crate) const MAX_SNIFF_BUFFER: usize = 64 * 1024;
 const READ_CHUNK: usize = 4096;
 const FIRST_BYTE_WAIT: Duration = Duration::from_secs(1);
 const SNIFF_WAIT: Duration = Duration::from_secs(1);

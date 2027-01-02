@@ -244,6 +244,7 @@ async fn own_udp(dst: Address, restrict: bool, retry: bool) {
         mesh_use: crate::flow::MeshUse::Allowed,
         live: LiveOptions::default(),
         lookup: None,
+        carries: None,
     };
     let session = crate::inner::associate_inner(&inner, &runtime, own)
         .await
@@ -561,6 +562,7 @@ async fn the_cores_own_metered_tcp_through_direct_is_recorded_as_the_node_it_is_
         mesh_use: crate::flow::MeshUse::Allowed,
         live: LiveOptions::default(),
         lookup: None,
+        carries: None,
     };
     let stream = crate::inner::dial_inner(&inner, &runtime, own)
         .await
@@ -626,6 +628,7 @@ async fn the_cores_own_metered_udp_through_direct_is_recorded_as_the_node_it_is_
         mesh_use: crate::flow::MeshUse::Allowed,
         live: LiveOptions::default(),
         lookup: None,
+        carries: None,
     };
     let session = crate::inner::associate_inner(&inner, &runtime, own)
         .await
@@ -4410,6 +4413,7 @@ fn own_through<'a>(
         mesh_use: crate::flow::MeshUse::Allowed,
         live: LiveOptions::default(),
         lookup: None,
+        carries: None,
     }
 }
 

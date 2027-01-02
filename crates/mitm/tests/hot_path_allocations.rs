@@ -196,6 +196,7 @@ async fn per_exchange(body: usize, rules: serde_json::Value) -> Counts {
         port: 80,
         timing: ConnTiming::start(),
         dns_queries: Vec::new(),
+        carries: None,
     };
     let (mut client, server) = tokio::io::duplex(64 << 10);
     let interceptor = mitm.interceptor();

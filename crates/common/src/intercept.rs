@@ -7,7 +7,8 @@ use crate::conn::ConnRecord;
 use crate::decryption::{Decryption, Undecrypted};
 use crate::serve::ServeFuture;
 use crate::{
-    Address, BoxStream, ConnStep, ConnTiming, CoreError, FlowMeta, Host, HttpFacts, InboundKind,
+    Address, BoxStream, ConnStep, ConnTiming, CoreError, FlowMeta, FlowProtocol, Host, HttpFacts,
+    InboundKind,
 };
 use async_trait::async_trait;
 
@@ -72,6 +73,8 @@ pub struct InterceptFlow {
     /// The client flow's timing, which the connections dialed for it take as their own.
     pub timing: ConnTiming,
     pub dns_queries: Vec<u64>,
+    /// What goes over it, once known.
+    pub carries: Option<FlowProtocol>,
 }
 
 impl InterceptFlow {
@@ -89,6 +92,7 @@ impl InterceptFlow {
             port,
             timing,
             dns_queries: Vec::new(),
+            carries: None,
         }
     }
 
@@ -366,6 +370,7 @@ mod tests {
                 port: 443,
                 timing: ConnTiming::default(),
                 dns_queries: Vec::new(),
+                carries: None,
             },
             hold: false,
             retry: false,

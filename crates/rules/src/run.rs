@@ -590,6 +590,7 @@ impl<'p> Run<'p> {
         match why {
             Yield::Ip => Step::NeedIp,
             Yield::Process => Step::NeedProcess,
+            Yield::Protocol => Step::NeedProtocol,
             Yield::Script(id) => Step::NeedScript {
                 id,
                 name: self.program.script_name(id),

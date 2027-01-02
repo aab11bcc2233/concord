@@ -1911,6 +1911,11 @@ rules:
   - IN-USER,alice/bob,Proxy
   - IN-NAME,mixed,Proxy                         # the name of a listener
 
+  # --- By what the flow carries; not in mihomo, see compatibility.md#routing ---
+  # HTTP, HTTPS, QUIC, STUN, TCP or UDP; DOH, DOH3, DOQ, DOT or DNS for the core's own DNS queries.
+  - PROTOCOL,STUN,DIRECT
+  - AND,((DOMAIN,video.example.com),(PROTOCOL,QUIC)),REJECT
+
   # --- By HTTP request; not in mihomo, see compatibility.md#routing ---
   - URL-REGEX,^http://example\.com/ads,REJECT
   - USER-AGENT,Example*,DIRECT

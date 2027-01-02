@@ -150,13 +150,12 @@ pub(crate) fn inet4_of(fake_ip_range: Option<IpCidr>) -> Option<Prefix> {
     }
 }
 
-/// A TUN address on a host without IPv6 fails the whole start. Windows keeps `::1` with IPv6
-/// disabled, so loopback does not count there; elsewhere `::1` alone can be a host with no link
-/// up, which gets IPv6 later. A link-local address counts for the same reason.
+/// `verifyIP6`: some address is a global unicast one, which a unique local one is too.
 pub(crate) fn host_has_ipv6(addrs: &[IpAddr]) -> bool {
     addrs
         .iter()
-        .any(|ip| ip.is_ipv6() && !(cfg!(windows) && ip.is_loopback()))
+        .map(IpAddr::to_canonical)
+        .any(|ip| ip.is_ipv6() && concord_platform::is_global_unicast(ip))
 }
 
 pub(crate) fn options_of(
@@ -455,8 +454,9 @@ mod tests {
             host_has_ipv6(&addrs)
         };
         assert!(!on(&["127.0.0.1", "192.168.1.2"]));
-        assert_eq!(on(&["127.0.0.1", "::1"]), !cfg!(windows));
-        assert!(on(&["::1", "fe80::1"]));
+        assert!(!on(&["127.0.0.1", "::1", "fe80::1"]));
+        assert!(!on(&["fe80::1", "::ffff:192.0.2.1"]));
+        assert!(on(&["::1", "fd00::2"]));
         assert!(on(&["::1", "2001:db8::2"]));
     }
 

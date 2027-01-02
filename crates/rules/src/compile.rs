@@ -15,6 +15,7 @@ use indexmap::IndexMap;
 use crate::Behavior;
 use crate::eval::{Node, PortKind, ProcessMode, inbound_bit};
 use crate::geo::{GeoError, GeoFile, GeoStore};
+use crate::need::Reads;
 use crate::payload::cond_payload;
 use crate::program::{CompileEnv, CompileError, RouteProgram};
 use crate::ruleset::RuleSetHandle;
@@ -88,8 +89,7 @@ struct Cx<'e> {
     target_ids: HashMap<String, u32>,
     sub_ids: HashMap<&'e str, u32>,
     empty_sub: u32,
-    /// A rule reads the HTTP request.
-    http: bool,
+    reads: Reads,
     /// Geo files or other rule sets were asked for, found or not.
     looked_outside: bool,
     mode: CompileMode<'e>,
@@ -106,7 +106,7 @@ impl<'e> Cx<'e> {
             target_ids: HashMap::new(),
             sub_ids: HashMap::new(),
             empty_sub: 0,
-            http: false,
+            reads: Reads::default(),
             looked_outside: false,
             mode,
             scope: ProgramScope::Main,
@@ -276,7 +276,7 @@ fn compile_from<D: Borrow<RuleDef>>(
     progs.push(Default::default());
     let Cx {
         targets,
-        http,
+        reads,
         deferred_geo,
         scripts,
         ..
@@ -292,7 +292,8 @@ fn compile_from<D: Borrow<RuleDef>>(
         sub_rule_names: sub_rules.keys().map(|name| name.as_str().into()).collect(),
         targets: targets.into_boxed_slice(),
         classical: classical.into_boxed_slice(),
-        http,
+        reads,
+        set_openings: env.rule_sets.openings.clone(),
         deferred_geo: deferred_geo.into_boxed_slice(),
         scripts: scripts.into_boxed_slice(),
         url_set: url_slots.build().map_err(|err| CompileError::Invalid {
@@ -459,12 +460,16 @@ fn node_for_cond(
             Node::RematchName(items.iter().map(|i| i.as_str().into()).collect())
         }
         Cond::UrlRegex(pattern) => {
-            cx.http = true;
+            cx.reads.http = true;
             Node::Url(cx.add_url_leaf(url_regex(pattern, loc)?, loc)?)
         }
         Cond::UserAgent(pattern) => {
-            cx.http = true;
+            cx.reads.http = true;
             Node::UserAgent(pattern.as_bytes().into())
+        }
+        Cond::Protocol(protocol) => {
+            cx.reads.protocol(*protocol);
+            Node::Protocol(*protocol)
         }
         Cond::And(children) => Node::And(children_of(cx, children, loc)?),
         Cond::Or(children) => Node::Or(children_of(cx, children, loc)?),

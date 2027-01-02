@@ -5,14 +5,15 @@ use std::sync::Arc;
 use concord_common::addr::{join_host_port, unmap};
 use concord_common::mesh::TAILSCALE;
 use concord_common::{
-    Address, CORE_NAME, ConnMeta, ConnTiming, DialCx, DialEnv, DnsMode, FlowKey, FlowMeta, Host,
-    HttpFacts, InboundKind, Initiator, ProcessInfo, RouteState,
+    Address, CORE_NAME, ConnMeta, ConnTiming, DialCx, DialEnv, DnsMode, FlowKey, FlowMeta,
+    FlowProtocol, Host, HttpFacts, InboundKind, Initiator, ProcessInfo, RouteState,
 };
 use concord_dns::{Hosted, Resolver};
 use concord_rules::{Observed, Undecided};
 use tokio::time::Instant;
 
 use crate::intercept::{FlowName, InterceptFlow};
+use crate::opening::Opening;
 use crate::route::Decision;
 use crate::sniff::SniffTarget;
 
@@ -57,6 +58,9 @@ pub(crate) struct FlowState {
     pub observed: Observed,
     /// The request a MITM upstream is dialed for, which HTTP rules read.
     pub http: Option<Arc<HttpFacts>>,
+    pub protocol: Option<FlowProtocol>,
+    /// Set while `protocol` may still be read of the client.
+    pub opening: Option<Arc<Opening>>,
     /// See `UpstreamRequest::retry`.
     pub retry: bool,
     /// Every address the rules' lookup gave.
@@ -95,6 +99,7 @@ impl FlowState {
         state.port = flow.port;
         state.timing = flow.timing.clone();
         state.dns_queries = flow.dns_queries.clone();
+        state.protocol = flow.carries;
         state
     }
 
@@ -107,6 +112,7 @@ impl FlowState {
             port: self.port,
             timing: self.timing.clone(),
             dns_queries: self.dns_queries.clone(),
+            carries: self.protocol,
         }
     }
 
@@ -144,6 +150,8 @@ impl FlowState {
             ip_resolved: false,
             observed: Observed::default(),
             http: None,
+            protocol: None,
+            opening: None,
             retry: false,
             resolved: Vec::new(),
             mesh_use: MeshUse::Allowed,
@@ -211,8 +219,18 @@ impl FlowState {
             special_rules: self.special_rules.clone(),
             rematch_name: self.rematch_name.clone(),
             http: self.http.clone(),
+            protocol: self.protocol,
+            protocol_looked_up: false,
             scripts: Vec::new(),
         }
+    }
+
+    /// What the client opens with, waited for as long as `opening` is read.
+    pub async fn read_protocol(&mut self) -> Option<FlowProtocol> {
+        if let Some(opening) = self.opening.take() {
+            self.protocol = opening.ask().await;
+        }
+        self.protocol
     }
 
     pub fn owner_key(&self) -> FlowKey {

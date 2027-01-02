@@ -496,6 +496,7 @@ impl Tunnel {
             mesh_use: MeshUse::Allowed,
             live: runtime.live(),
             lookup: None,
+            carries: None,
         }
     }
 }

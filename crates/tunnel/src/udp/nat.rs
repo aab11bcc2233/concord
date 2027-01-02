@@ -5,6 +5,7 @@ use super::assoc::AssocScope;
 use super::session::{aborted, dispatch, send};
 use super::*;
 use crate::intercept::{ConnInterceptor, SERVER_NAME_WAIT};
+use crate::opening;
 use crate::sniff::opens_quic;
 use crate::tcp::DIAL_TIMEOUT;
 
@@ -395,11 +396,14 @@ fn start_flow(
     payload: UdpPayload<'_>,
     reply: Arc<dyn UdpReply>,
 ) {
-    let Some((state, plan)) = prepare_flow_state(&runtime, meta) else {
+    let Some((mut state, plan)) = prepare_flow_state(&runtime, meta) else {
         return;
     };
     let idle = idle_for(id.dst.port(), payload.as_slice());
     let quic = opens_quic(payload.as_slice());
+    if runtime.program.reads_protocol(concord_common::Network::Udp) {
+        state.protocol = Some(opening::of_datagram(payload.as_slice(), quic));
+    }
     let slot = inner
         .nat
         .get_or_create_flow(id.clone(), move || build_flow(inner, plan, idle));

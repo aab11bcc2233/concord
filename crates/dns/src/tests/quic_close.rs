@@ -24,7 +24,7 @@ struct EndingNode {
 }
 
 impl UpstreamTunnel for EndingNode {
-    fn begin(self: Arc<Self>) -> Arc<dyn UpstreamDialer> {
+    fn begin(self: Arc<Self>, _: concord_common::FlowProtocol) -> Arc<dyn UpstreamDialer> {
         self
     }
 }

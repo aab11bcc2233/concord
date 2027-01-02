@@ -252,6 +252,8 @@ pub(crate) struct Applied {
     pub ntp: NtpConfig,
     pub tun: TunConfig,
     pub tun_inet4: Option<Prefix>,
+    /// Read once per config, as mihomo's `parseIPV6`: a change of the network does not move it.
+    pub host_ipv6: bool,
     pub dns_listen: String,
     pub dns_listen_mark: u32,
     pub store_fake_ip: bool,
@@ -529,6 +531,7 @@ pub(crate) async fn build(
         inbounds,
         inbound_tls: None,
         tun_inet4: crate::tun::inet4_of(profile.dns.fake_ip_range),
+        host_ipv6: crate::tun::host_has_ipv6(&concord_platform::interface_addrs()),
         dns_listen: if profile.dns.enable {
             profile.dns.listen.clone()
         } else {

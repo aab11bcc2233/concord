@@ -502,7 +502,7 @@ fn a_classical_entry_that_does_not_compile_is_left_out_alone() {
             parsed.warnings
         );
         assert!(parsed.warnings[1].contains("AND"), "{:?}", parsed.warnings);
-        assert!(!parsed.set.reads_http(), "merge={merge}");
+        assert!(!parsed.set.reads().http, "merge={merge}");
         assert!(host_matches(&parsed.set, "a.example.com"), "merge={merge}");
         assert!(host_matches(&parsed.set, "example.org"), "merge={merge}");
     }

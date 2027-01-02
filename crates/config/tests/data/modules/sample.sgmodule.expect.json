@@ -124,7 +124,7 @@
     "30": "RULE-SET,mitm-01fbcbb9e985 => <PROXY>",
     "31": "AND,((DOMAIN-KEYWORD,-ad-),(DOMAIN-SUFFIX,img.a.test)) => REJECT",
     "32": "OR,((DOMAIN-SUFFIX,stun.a.test),(DST-PORT,3478)) => REJECT-NO-DROP",
-    "33": "AND,((DOMAIN-SUFFIX,video.a.test),(NETWORK,UDP)) => REJECT",
+    "33": "AND,((DOMAIN-SUFFIX,video.a.test),(PROTOCOL,UDP)) => REJECT",
     "34": "IP-CIDR,198.51.100.0/24 => REJECT no-resolve",
     "35": "IP-CIDR6,2001:db8::/32 => REJECT-DROP",
     "36": "DST-PORT,4480 => REJECT-NO-DROP",

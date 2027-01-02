@@ -57,7 +57,7 @@ struct OpenRun<D> {
 impl<D: Borrow<RuleDef>> OpenRun<D> {
     fn new(class: Class, start: usize, cx: &mut Cx<'_>) -> Self {
         if class == Class::Url {
-            cx.http = true;
+            cx.reads.http = true;
         }
         OpenRun {
             class,
@@ -284,8 +284,8 @@ impl<D: Borrow<RuleDef>> ListCompiler<D> {
         };
         let mut node = None;
         if class == Class::Other && !cx.is_program() {
-            let http = cx.http;
-            node = Some(node_for_def(cx, rule, &loc).inspect_err(|_| cx.http = http)?);
+            let reads = cx.reads;
+            node = Some(node_for_def(cx, rule, &loc).inspect_err(|_| cx.reads = reads)?);
         }
         self.list
             .table
