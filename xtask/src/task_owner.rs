@@ -89,6 +89,7 @@ config/src/report/cause.rs:macro_rules causes
 ipc/src/frame.rs:macro_rules delegate
 proto/src/:macro_rules dto with_methods crate::with_methods
 rpc/src/dispatch.rs:macro_rules
+tailscale/src/control/cert/acme.rs:macro_rules step
 tailscale/src/wire/keys.rs:macro_rules public_keys
 tun/src/device/queued.rs:macro_rules queued_device
 tun/src/device/android.rs:queued_device

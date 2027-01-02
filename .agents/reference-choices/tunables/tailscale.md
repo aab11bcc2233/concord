@@ -22,6 +22,8 @@
 | `tailscale::control::cert::acme::RENEWAL_INFO_TIMEOUT` | 5 s | B | sing-box's tailscale 1.106.3 bounds the question for a renewal window with it (`feature/acme/cert.go:325`). |
 | `tailscale::control::cert::acme::TXT_TIMEOUT` | 500 ms | B | sing-box's tailscale 1.106.3 bounds the look for a TXT record already there with it (`feature/acme/cert.go:679`). |
 | `tailscale::control::cert::acme::POLL_INTERVAL` | 1 s | B | The pause between two looks at an order without a `Retry-After` in the ACME client of sing-box's tailscale 1.106.3, `golang.org/x/crypto v0.59.0` (`acme/rfc8555.go:315-319`). |
+| `tailscale::control::cert::acme::RETRY_PAUSE_MAX` | 10 s | B | The longest pause before a request is made again after a 5xx, a 429 or a `badNonce` that names no `Retry-After`, doubled from 1 s each time, in the ACME client of sing-box's tailscale 1.106.3, `golang.org/x/crypto v0.59.0` (`acme/http.go:69`, `:89`). |
+| `tailscale::control::cert::acme::RETRY_JITTER` | 1 s | B | The most the ACME client of sing-box's tailscale 1.106.3, `golang.org/x/crypto v0.59.0`, adds at random to such a pause (`acme/http.go:70-77`). |
 | `tailscale::control::cert::acme::MAX_RESPONSE_BYTES` | 1 MiB | B | sing-box's tailscale 1.106.3, through `golang.org/x/crypto v0.59.0`, takes a certificate of at most this size (`acme/acme.go:64`, `maxCertSize`), and every other answer is smaller. |
 | `tailscale::control::map::MAX_SLEEP` | 300 s | B | sing-box's tailscale 1.106.3 `maxSleep` on a server-requested sleep (`control/controlclient/direct.go:1700`). |
 | `tailscale::control::map::SILENCE_LIMIT` | 120 s | B | sing-box's tailscale 1.106.3 `watchdogTimeout` (`control/controlclient/direct.go:1023`). |

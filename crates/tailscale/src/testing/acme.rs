@@ -1,7 +1,8 @@
 //! A certificate authority: Let's Encrypt's protocol for one name an order, whose proof it takes
 //! on trust.
 
-use std::convert::Infallible;
+use std::collections::HashSet;
+use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -24,9 +25,10 @@ use rcgen::{
 };
 use serde_json::{Value, json};
 use time::OffsetDateTime;
+use tokio::sync::watch;
 use x509_parser::prelude::{FromDer as _, X509CertificationRequest};
 
-use super::{Owner, Scope, accept, bind};
+use super::{Owner, Scope, accept, bind, until_changed};
 use crate::control::Served;
 
 pub const CA_HOST: &str = "acme-v02.api.letsencrypt.org";
@@ -64,7 +66,31 @@ struct Order {
     chain: Option<String>,
 }
 
+pub enum Manner {
+    Steady,
+    Closing,
+    /// Takes an order and closes the connection without an answer.
+    HangingUp,
+    Silent,
+    Garbling,
+    /// Leaves `replaces` out of its answers, and is out of service once for an order without it.
+    LeavingOutReplaces(bool),
+    NamingAnother,
+    /// Leaves out where the order is as well as `replaces`.
+    LeavingOutLocation,
+    NamingEndlessWaits,
+    /// Answers the first request for each path that it is out of service, in no ACME form.
+    Faltering(HashSet<String>),
+}
+
+#[derive(Default)]
+struct Link {
+    asked: Vec<String>,
+    closed: bool,
+}
+
 struct Inner {
+    manner: Manner,
     accounts: usize,
     requests: usize,
     orders: Vec<Order>,
@@ -75,6 +101,7 @@ struct Inner {
 struct State {
     issuer: Issuer<'static, KeyPair>,
     inner: Mutex<Inner>,
+    links: watch::Sender<Vec<Link>>,
 }
 
 type Answer = Response<Full<Bytes>>;
@@ -219,7 +246,11 @@ impl Inner {
         let name = asked["identifiers"][0]["value"].as_str().expect("a name");
         let order = Order {
             name: name.to_owned(),
-            replaces: asked["replaces"].clone(),
+            replaces: match self.manner {
+                Manner::LeavingOutReplaces(_) | Manner::LeavingOutLocation => Value::Null,
+                Manner::NamingAnother => "AAAA.AAAA".into(),
+                _ => asked["replaces"].clone(),
+            },
             proven: false,
             chain: None,
         };
@@ -230,11 +261,49 @@ impl Inner {
     }
 }
 
-async fn respond(state: Arc<State>, request: Request<Incoming>) -> Result<Answer, Infallible> {
+async fn respond(state: Arc<State>, link: usize, request: Request<Incoming>) -> io::Result<Answer> {
     let path = request.uri().path().to_owned();
     let body = request.into_body().collect().await;
     let body = body.map(|body| body.to_bytes()).unwrap_or_default();
+    state
+        .links
+        .send_modify(|links| links[link].asked.push(path.clone()));
+    let orders = path == "/order";
+    let falters = match &mut lock(&state.inner).manner {
+        Manner::Faltering(met) => met.insert(path.clone()),
+        Manner::LeavingOutReplaces(once) if orders && payload(&body)["replaces"].is_null() => {
+            std::mem::take(once)
+        }
+        _ => false,
+    };
+    if falters {
+        let mut answer = answer(StatusCode::SERVICE_UNAVAILABLE, "<html></html>");
+        let now = HeaderValue::from_static("0");
+        answer.headers_mut().insert(header::RETRY_AFTER, now);
+        return Ok(answer);
+    }
+    if orders && matches!(lock(&state.inner).manner, Manner::Silent) {
+        std::future::pending::<()>().await;
+    }
     let mut answer = state.answer(&path, &payload(&body));
+    if orders && matches!(lock(&state.inner).manner, Manner::HangingUp) {
+        return Err(io::ErrorKind::ConnectionReset.into());
+    }
+    if orders && matches!(lock(&state.inner).manner, Manner::Garbling) {
+        *answer.body_mut() = Full::default();
+    }
+    if orders && matches!(lock(&state.inner).manner, Manner::LeavingOutLocation) {
+        answer.headers_mut().remove(header::LOCATION);
+    }
+    if matches!(lock(&state.inner).manner, Manner::NamingEndlessWaits) {
+        let wait = HeaderValue::from(u64::MAX);
+        answer.headers_mut().insert(header::RETRY_AFTER, wait);
+    }
+    let closing = matches!(lock(&state.inner).manner, Manner::Closing);
+    if closing {
+        let close = HeaderValue::from_static("close");
+        answer.headers_mut().insert(header::CONNECTION, close);
+    }
     let nonce = HeaderValue::from_static("nonce");
     answer.headers_mut().insert("replay-nonce", nonce);
     Ok(answer)
@@ -271,7 +340,9 @@ impl FakeCa {
 
         let state = Arc::new(State {
             issuer,
+            links: watch::Sender::default(),
             inner: Mutex::new(Inner {
+                manner: Manner::Steady,
                 accounts: 0,
                 requests: 0,
                 orders: Vec::new(),
@@ -284,15 +355,19 @@ impl FakeCa {
         let (serving, connections) = (state.clone(), scope.child());
         accept(&scope, listener, move |stream| {
             let (state, tls) = (serving.clone(), tls.clone());
+            let link = state.links.borrow().len();
+            state.links.send_modify(|links| links.push(Link::default()));
             connections.spawn(async move {
                 let Ok(stream) = tls.accept(stream).await else {
                     return;
                 };
-                let service = service_fn(move |request| respond(state.clone(), request));
+                let asked = state.clone();
+                let service = service_fn(move |request| respond(asked.clone(), link, request));
                 // The client hanging up is the usual end.
                 let _ = http1::Builder::new()
                     .serve_connection(TokioIo::new(stream), service)
                     .await;
+                state.links.send_modify(|links| links[link].closed = true);
             });
         });
         Self {
@@ -310,6 +385,25 @@ impl FakeCa {
     /// The certificate it signs with, in PEM.
     pub fn root(&self) -> &str {
         &self.root
+    }
+
+    pub fn set_manner(&self, manner: Manner) {
+        lock(&self.state.inner).manner = manner;
+    }
+
+    pub fn asked(&self) -> Vec<Vec<String>> {
+        let links = self.state.links.borrow();
+        links.iter().map(|link| link.asked.clone()).collect()
+    }
+
+    pub async fn until_asked(&self, path: &str) {
+        let asked = || self.asked().iter().flatten().any(|asked| asked == path);
+        until_changed(&self.state.links, asked).await;
+    }
+
+    pub async fn until_closed(&self) {
+        let closed = || self.state.links.borrow().iter().all(|link| link.closed);
+        until_changed(&self.state.links, closed).await;
     }
 
     /// How often an account was asked for.

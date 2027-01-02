@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::net::IpAddr;
+use std::num::IntErrorKind;
 use std::pin::pin;
 use std::time::Duration;
 
@@ -374,8 +375,8 @@ pub(super) async fn connect(
     Ok(Box::new(tls.connect_unaligned(stream, host).await?))
 }
 
-/// An HTTP/1.1 connection for one request, whose driver ends with the handle.
-pub(super) async fn single_request<B>(
+/// An HTTP/1.1 connection, whose driver ends with the handle.
+pub(super) async fn open_http<B>(
     stream: BoxStream,
     tasks: &Tasks,
 ) -> io::Result<(http1::SendRequest<B>, AbortOnDropHandle<()>)>
@@ -403,7 +404,7 @@ async fn fetch_key(
     let mut path = format!("{}/key?v={CAPABILITY_VERSION}", server.prefix);
     for _ in 0..MAX_REDIRECTS {
         let stream = connect(env, &at.host, at.port, at.https).await?;
-        let (mut sender, _driver) = single_request(stream, tasks).await?;
+        let (mut sender, _driver) = open_http(stream, tasks).await?;
         let request = Request::get(&path)
             .header(HOST, at.authority())
             .header(CONNECTION, "close")
@@ -489,7 +490,7 @@ async fn upgrade_once(
     let prologue = format!("Tailscale Control Protocol v{version}");
     let (handshake, initiation) = Handshake::initialize(&prologue, machine, server_key, version);
     let stream = connect(env, &server.host, port, tls).await?;
-    let (mut sender, _driver) = single_request(stream, tasks).await?;
+    let (mut sender, _driver) = open_http(stream, tasks).await?;
     let request = Request::post("/ts2021")
         .header(HOST, join_host_port(&server.host, port))
         .header(UPGRADE, UPGRADE_PROTOCOL)
@@ -598,8 +599,9 @@ async fn refused(path: &str, response: Response<Incoming>) -> io::Error {
 
 /// The wait a `Retry-After` names, as seconds or as a date.
 pub(super) fn asked_wait(value: &str, now: OffsetDateTime) -> Option<Duration> {
-    let asked = match value.parse::<i64>() {
-        Ok(seconds) => u64::try_from(seconds).ok().map(Duration::from_secs),
+    let asked = match value.parse::<u64>() {
+        Ok(seconds) => Some(Duration::from_secs(seconds)),
+        Err(err) if *err.kind() == IntErrorKind::PosOverflow => Some(ASKED_WAIT_MAX),
         Err(_) => {
             let at = OffsetDateTime::parse(value, &Rfc2822).ok()?;
             Duration::try_from(at - now).ok()

@@ -16,7 +16,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-pub use acme::{CA_HOST, FakeCa, served};
+pub use acme::{CA_HOST, FakeCa, Manner, served};
 pub use control::{Device, FakeControl};
 pub use env::TestEnv;
 pub use relay::FakeRelay;

@@ -16,7 +16,7 @@ use concord_tls::server::Certs;
 use rustls_pki_types::CertificateDer;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 use self::acme::Http;
@@ -332,7 +332,8 @@ impl CertTask {
     ) -> Result<Pair, Failure> {
         let previous = held.as_ref().map(|held| held.leaf.clone());
         let until = held.as_ref().map(|held| held.until);
-        let issuing = timeout(ISSUE_TIMEOUT, self.issue(goal, previous, writing));
+        let deadline = Instant::now() + ISSUE_TIMEOUT;
+        let issuing = timeout_at(deadline, self.issue(goal, previous, deadline, writing));
         let mut issuing = pin!(issuing);
         let ends = async {
             match until {
@@ -356,6 +357,7 @@ impl CertTask {
         &self,
         goal: &Goal,
         previous: Option<CertificateDer<'static>>,
+        deadline: Instant,
         writing: &mut Writing,
     ) -> Result<Pair, Failure> {
         let files = self.files();
@@ -364,7 +366,8 @@ impl CertTask {
             self.blocking(writing, move || files.account_key())
         };
         let account = account.await.map_err(Failure::storage)?;
-        let ordered = self.order(&goal.name, account, previous.as_ref()).await?;
+        let ordered = self.order(&goal.name, account, previous.as_ref(), deadline);
+        let ordered = ordered.await?;
         let trust = self.reach.env.trust().clone();
         let name = goal.name.clone();
         let checked = self.blocking(writing, move || {
@@ -403,8 +406,11 @@ impl CertTask {
             .unwrap_or_else(|_| Err(io::ErrorKind::BrokenPipe.into()))
     }
 
-    fn http(&self) -> Http {
-        Http::new(self.reach.env.clone(), self.reach.connections.clone())
+    fn http(&self, deadline: Instant) -> Http {
+        let Reach {
+            env, connections, ..
+        } = &self.reach;
+        Http::new(env.clone(), connections.clone(), deadline)
     }
 }
 

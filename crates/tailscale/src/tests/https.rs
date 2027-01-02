@@ -1,5 +1,6 @@
 //! The certificate of a node's own name, against a certificate authority on loopback.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use concord_common::mesh::{HttpsPermit, MeshHttpsFault, MeshHttpsState};
 use serde_json::json;
 
 use super::{KEY, Machine, Running, STATE_DIR, within};
-use crate::testing::{CA_HOST, FakeCa, FakeControl, TestEnv};
+use crate::testing::{CA_HOST, FakeCa, FakeControl, Manner, TestEnv};
 use crate::{Certificate, Env as _, HttpsAccess, Served};
 
 const NAME: &str = "alice.fake.test";
@@ -233,15 +234,14 @@ async fn an_authority_out_of_service_is_left_alone_for_as_long_as_it_asks() {
 #[tokio::test]
 async fn a_wait_without_end_is_cut_to_a_week() {
     let bench = Bench::new().await;
-    bench
-        .ca
-        .limit(Some(Duration::from_secs(i64::MAX.unsigned_abs())));
+    bench.ca.limit(Some(Duration::from_secs(u64::MAX)));
     bench.permit(Some(permit(NAME)));
     let node = bench.start().await;
     let refused = failed(&node).await;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let latest = i64::try_from((now + DAY * 7).as_millis()).unwrap();
-    assert!(refused.1 <= latest, "{refused:?}");
+    let earliest = i64::try_from((now + DAY * 6).as_millis()).unwrap();
+    assert!((earliest..=latest).contains(&refused.1), "{refused:?}");
     node.stop().await;
 }
 
@@ -285,4 +285,87 @@ async fn a_renewal_changes_the_certificate_in_place_and_one_that_ended_goes() {
     until(&node, "its end", |told| told.served.is_none()).await;
     assert_eq!(failed(&node).await.0, MeshHttpsFault::RateLimited);
     node.stop().await;
+}
+
+#[tokio::test]
+async fn an_order_takes_one_connection() {
+    let bench = Bench::new().await;
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    served(&node).await;
+    let first = bench.ca.asked().swap_remove(0);
+    assert_eq!(first.first().unwrap(), "/directory");
+    assert_eq!(first.last().unwrap(), "/certificate/0");
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn an_order_goes_on_where_the_authority_closes_connections_or_falters() {
+    let falters = Manner::Faltering(HashSet::new());
+    for manner in [Manner::Closing, falters, Manner::NamingEndlessWaits] {
+        let bench = Bench::new().await;
+        bench.ca.set_manner(manner);
+        bench.permit(Some(permit(NAME)));
+        let node = bench.start().await;
+        served(&node).await;
+        assert_eq!(bench.ca.requests(), 1);
+        node.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn an_order_the_authority_may_have_taken_is_not_sent_again() {
+    let bench = Bench::new().await;
+    bench.ca.set_manner(Manner::HangingUp);
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    assert_eq!(failed(&node).await.0, MeshHttpsFault::Unreachable);
+    assert_eq!(bench.ca.requests(), 1);
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn an_order_that_fails_or_is_called_off_leaves_no_connection() {
+    let bench = Bench::new().await;
+    bench.ca.set_manner(Manner::Silent);
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    within("the order", bench.ca.until_asked("/order")).await;
+    bench.permit(None);
+    within("the connection to close", bench.ca.until_closed()).await;
+
+    bench.ca.set_manner(Manner::Steady);
+    bench.ca.limit(Some(DAY));
+    bench.permit(Some(permit(NAME)));
+    failed(&node).await;
+    within("the connection to close", bench.ca.until_closed()).await;
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_renewal_is_ordered_anew_only_where_the_old_certificate_was_left_out() {
+    for (manner, orders) in [
+        (Manner::Garbling, 2),
+        (Manner::NamingAnother, 2),
+        (Manner::LeavingOutLocation, 2),
+        (Manner::LeavingOutReplaces(true), 3),
+    ] {
+        let bench = Bench::new().await;
+        bench.permit(Some(permit(NAME)));
+        let node = bench.start().await;
+        served(&node).await;
+        node.stop().await;
+
+        let renews = matches!(manner, Manner::LeavingOutReplaces(_));
+        bench.ca.set_manner(manner);
+        bench.set_ahead(DAY * 61);
+        let node = bench.start().await;
+        if renews {
+            within("a renewal", bench.ca.until_asked("/certificate/2")).await;
+        } else {
+            failed(&node).await;
+        }
+        assert_eq!(bench.ca.requests(), orders);
+        node.stop().await;
+    }
 }
