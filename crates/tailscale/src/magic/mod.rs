@@ -652,6 +652,7 @@ pub(crate) mod tests {
             relays: Arc::new(RelayMap::default()),
             silent: false,
             transport: Transport::Any,
+            cert_name: None,
         }
     }
 

@@ -1,0 +1,231 @@
+//! The certificate of a node's own name, against a certificate authority on loopback.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use concord_common::mesh::{HttpsPermit, MeshHttpsFault, MeshHttpsState};
+use serde_json::json;
+
+use super::{KEY, Machine, Running, STATE_DIR, within};
+use crate::testing::{CA_HOST, FakeCa, FakeControl, TestEnv};
+use crate::{Certificate, Env as _, HttpsAccess, Served};
+
+const NAME: &str = "alice.fake.test";
+const DAY: Duration = Duration::from_secs(24 * 3600);
+/// Long enough for a request that must not be made to be seen, were it made.
+const QUIET: Duration = Duration::from_millis(500);
+
+struct Bench {
+    control: FakeControl,
+    ca: FakeCa,
+    machine: Machine,
+}
+
+impl Bench {
+    /// A device whose tailnet offers certificates, with an authority it trusts.
+    async fn new() -> Self {
+        let control = FakeControl::start(&[KEY]).await;
+        control.set_dns(json!({ "CertDomains": [NAME] }));
+        let ca = FakeCa::start().await;
+        let mut machine = Machine::new(&control, "alice").with_key(KEY);
+        machine.env = Arc::new(TestEnv::trusting(ca.root()));
+        machine.env.redirect(CA_HOST, ca.addr());
+        Self {
+            control,
+            ca,
+            machine,
+        }
+    }
+
+    async fn start(&self) -> Running {
+        let mut node = self.machine.start();
+        node.running().await;
+        node
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        let home = self.machine.home.path();
+        home.join(STATE_DIR).join("certs").join(name)
+    }
+
+    fn permit(&self, permit: Option<HttpsPermit>) {
+        self.machine.https.set(permit);
+    }
+
+    /// The certificate clock moves alone: no timer of the node sees it.
+    fn set_ahead(&self, by: Duration) {
+        let nanos = i64::try_from(by.as_nanos()).unwrap();
+        self.machine.env.trust().clock().set(nanos);
+    }
+
+    /// How often the authority was dialled, and the control server asked for a record.
+    fn asked(&self) -> (usize, usize) {
+        let dials = self.machine.env.dials(CA_HOST);
+        (dials, self.control.dns_records().len())
+    }
+}
+
+fn permit(name: &str) -> HttpsPermit {
+    HttpsPermit {
+        name: name.into(),
+        to: 9191,
+        protected: true,
+    }
+}
+
+async fn until(node: &Running, what: &str, done: impl FnMut(&Certificate) -> bool) -> Certificate {
+    let mut told = node.node.certificate();
+    let found = within(what, told.wait_for(done)).await;
+    found.expect("the node's certificate").clone()
+}
+
+async fn served(node: &Running) -> Served {
+    let ready = |told: &Certificate| told.served.is_some() && told.state == MeshHttpsState::Idle;
+    let told = until(node, "a certificate", ready).await;
+    told.served.unwrap()
+}
+
+async fn failed(node: &Running) -> (MeshHttpsFault, i64) {
+    let has_failed = |told: &Certificate| matches!(told.state, MeshHttpsState::Failed { .. });
+    match until(node, "a failure", has_failed).await.state {
+        MeshHttpsState::Failed { fault, retry_at } => (fault, retry_at),
+        other => panic!("not a failure: {other:?}"),
+    }
+}
+
+async fn idle(node: &Running) {
+    let is_idle = |told: &Certificate| told.state == MeshHttpsState::Idle;
+    until(node, "nothing to do", is_idle).await;
+}
+
+#[cfg(unix)]
+fn is_private(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::metadata(path).unwrap().permissions().mode() & 0o077 == 0
+}
+
+#[cfg(not(unix))]
+fn is_private(path: &Path) -> bool {
+    path.exists()
+}
+
+#[tokio::test]
+async fn nothing_is_asked_of_anyone_without_a_permit_for_the_very_name() {
+    let bench = Bench::new().await;
+    let node = bench.start().await;
+    let unprotected = HttpsPermit {
+        protected: false,
+        ..permit(NAME)
+    };
+    for (what, given) in [
+        ("no permit", None),
+        ("the name of another device", Some(permit("bob.fake.test"))),
+        ("keys that a backup may take", Some(unprotected)),
+        ("a permit taken back", None),
+    ] {
+        bench.permit(given);
+        tokio::time::sleep(QUIET).await;
+        assert_eq!(bench.asked(), (0, 0), "{what}");
+        assert!(!bench.file("").exists(), "{what}");
+    }
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_certificate_is_ordered_once_and_kept_for_the_next_start() {
+    let mut bench = Bench::new().await;
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let first = served(&node).await;
+    assert!(*first.name == *NAME && first.certs.is_live());
+    let records = bench.control.dns_records();
+    assert_eq!(records.len(), 1);
+    let record = (&records[0]["Name"], &records[0]["Type"]);
+    let expected = (json!(format!("_acme-challenge.{NAME}")), json!("TXT"));
+    assert_eq!(record, (&expected.0, &expected.1));
+    for file in ["acme-account.key.pem", &format!("{NAME}.key")] {
+        assert!(is_private(&bench.file(file)), "{file}");
+    }
+    node.stop().await;
+
+    bench.machine.https = HttpsAccess::default();
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let kept = served(&node).await;
+    assert_eq!(kept.certs.current().cert, first.certs.current().cert);
+    assert_eq!((bench.ca.accounts(), bench.ca.requests()), (1, 1));
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_certificate_that_cannot_be_read_is_no_reason_to_order_another() {
+    let bench = Bench::new().await;
+    fs::create_dir_all(bench.file(&format!("{NAME}.crt"))).unwrap();
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    assert_eq!(failed(&node).await.0, MeshHttpsFault::Storage);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!(bench.asked(), (0, 0));
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn turning_https_off_and_on_does_not_shorten_the_wait_after_a_refusal() {
+    const WAIT: Duration = Duration::from_secs(2 * 3600);
+    let bench = Bench::new().await;
+    bench.ca.limit(Some(WAIT));
+    let asked_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let refused = failed(&node).await;
+    assert_eq!(refused.0, MeshHttpsFault::RateLimited);
+    let earliest = i64::try_from((asked_at + WAIT).as_millis()).unwrap();
+    assert!(refused.1 >= earliest, "{refused:?}");
+    let asked = bench.asked();
+
+    bench.permit(None);
+    idle(&node).await;
+    bench.permit(Some(permit(NAME)));
+    assert_eq!(failed(&node).await, refused);
+    node.stop().await;
+    let node = bench.start().await;
+    assert_eq!(failed(&node).await, refused);
+    tokio::time::sleep(QUIET).await;
+    assert_eq!((bench.asked(), bench.ca.requests()), (asked, 1));
+
+    bench.ca.limit(None);
+    bench.set_ahead(WAIT + Duration::from_secs(60));
+    bench.permit(None);
+    idle(&node).await;
+    bench.permit(Some(permit(NAME)));
+    served(&node).await;
+    node.stop().await;
+}
+
+#[tokio::test]
+async fn a_renewal_changes_the_certificate_in_place_and_one_that_ended_goes() {
+    let bench = Bench::new().await;
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let old = served(&node).await.certs.current();
+    node.stop().await;
+
+    bench.ca.set_days(180);
+    bench.set_ahead(DAY * 61);
+    let node = bench.start().await;
+    let kept = until(&node, "the one on file", |told| told.served.is_some()).await;
+    let kept = kept.served.unwrap();
+    let renewed = |_: &Certificate| kept.certs.current().cert != old.cert;
+    until(&node, "a renewal", renewed).await;
+    let next = served(&node).await;
+    assert!(Arc::ptr_eq(&kept.certs, &next.certs) && next.certs.is_live());
+
+    bench.ca.limit(Some(DAY));
+    bench.set_ahead(DAY * 181);
+    next.used.notify_one();
+    until(&node, "its end", |told| told.served.is_none()).await;
+    assert_eq!(failed(&node).await.0, MeshHttpsFault::RateLimited);
+    node.stop().await;
+}

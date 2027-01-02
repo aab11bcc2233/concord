@@ -10,7 +10,7 @@ use concord_common::{LookupIps, Tasks};
 use concord_platform::Platform;
 use concord_proxy::stack::dns;
 use concord_proxy::stack::{DirectRx, RxReturn, Stack, StackConfig, StackDriver, TAILSCALE_MTU};
-use concord_tailscale::Digest;
+use concord_tailscale::{Certificate, Digest};
 use hickory_proto::rr::RecordType;
 use tokio::sync::watch;
 
@@ -121,6 +121,11 @@ impl Sink for Bridge {
         self.publish_target_from(|_| true, wanted);
     }
 
+    fn certificate(&self, certificate: Certificate) {
+        let generation = self.attempt.generation;
+        self.slot.set_certificate(generation, certificate);
+    }
+
     fn ended(&self, reason: String) {
         let _ = self.slot.apply(SlotEvent::Fail {
             generation: self.attempt.generation,
@@ -144,6 +149,8 @@ pub(crate) struct Tunnel {
     stack_id: u64,
     addrs: Vec<IpAddr>,
     driver: StackDriver,
+    /// The node's, for what the tunnel's connections need done.
+    pub(crate) tasks: Tasks,
 }
 
 pub(super) struct Start {
@@ -177,6 +184,7 @@ impl Tunnel {
             stack_id,
             addrs,
             driver: wired.driver,
+            tasks: tasks.clone(),
         });
         tunnel.carry_node(tasks);
         (tunnel, wired.rx_return)

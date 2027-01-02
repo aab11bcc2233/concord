@@ -7,6 +7,7 @@ use concord_common::FlowHandler;
 use concord_common::mesh::InboundPorts;
 use concord_proxy::stack::Retired;
 
+use super::https::{HTTPS_PORT, HttpsSide};
 use super::{SlotPhase, SlotState, TailnetSlot, TunnelState};
 use crate::tunnel::Tunnel;
 
@@ -24,6 +25,7 @@ pub struct Inbound {
 #[derive(Default)]
 pub(super) struct Admission {
     committed: Option<Committed>,
+    pub(super) https: HttpsSide,
 }
 
 struct Committed {
@@ -34,16 +36,36 @@ struct Committed {
 
 impl Admission {
     /// Puts the committed ports on the tunnel's stack, or with `open` unset takes them off it.
-    fn admit(&self, tunnel: &Tunnel, open: bool) -> Retired {
+    /// The stack leaves a port that stays to its old handler, so 443 is taken off before it changes.
+    fn admit(&mut self, tunnel: &Tunnel, open: bool) -> Retired {
         let Some(committed) = &self.committed else {
             return Retired::default();
         };
         let Some(handler) = committed.handler.upgrade() else {
             return Retired::default();
         };
-        let none = InboundPorts::default();
-        let ports = if open { &committed.ports } else { &none };
-        tunnel.stack.admit_inbound(ports, &handler)
+        let mut ports = if open {
+            committed.ports.clone()
+        } else {
+            InboundPorts::default()
+        };
+        let door = self.https.wanted(tunnel.stack_id(), &ports);
+        let mut retired = Retired::default();
+        let mut taker = handler;
+        if self.https.open != door {
+            let mut others = ports.clone();
+            others.tcp.remove(&HTTPS_PORT);
+            retired.merge(tunnel.stack.admit_inbound(&others, &taker));
+            self.https.open = door.and_then(|door| {
+                taker = door.front(&taker, &tunnel.tasks)?;
+                Some(door)
+            });
+        }
+        if self.https.open.is_some() {
+            ports.tcp.insert(HTTPS_PORT);
+        }
+        retired.merge(tunnel.stack.admit_inbound(&ports, &taker));
+        retired
     }
 }
 
@@ -58,24 +80,24 @@ impl SlotState {
         }
     }
 
-    pub(super) fn detach_ready(&self) -> Retired {
-        match self.ready() {
-            Some(tunnel) => self.inbound.admit(tunnel, false),
+    pub(super) fn detach_ready(&mut self) -> Retired {
+        match self.ready().cloned() {
+            Some(tunnel) => self.inbound.admit(&tunnel, false),
             None => Retired::default(),
         }
     }
 
     /// Settles admission after the tunnel state moved away from `before`.
-    pub(super) fn tunnel_moved(&self, before: Option<Arc<Tunnel>>) -> Retired {
-        let now = self.ready();
+    pub(super) fn tunnel_moved(&mut self, before: Option<Arc<Tunnel>>) -> Retired {
+        let now = self.ready().cloned();
         let mut retired = Retired::default();
         if let Some(old) = before
-            && now.is_none_or(|now| !Arc::ptr_eq(now, &old))
+            && now.as_ref().is_none_or(|now| !Arc::ptr_eq(now, &old))
         {
             retired.merge(self.inbound.admit(&old, false));
         }
         if let Some(now) = now {
-            retired.merge(self.inbound.admit(now, true));
+            retired.merge(self.inbound.admit(&now, true));
         }
         retired
     }

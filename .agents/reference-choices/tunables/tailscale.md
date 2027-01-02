@@ -16,6 +16,12 @@
 | `tailscale::control::feed::BACKOFF_CAP` | 30 s | B | sing-box's tailscale 1.106.3 `mapRoutine` backoff cap (`control/controlclient/auto.go:588`). |
 | `tailscale::control::rules::HTTPS_HEAD_START` | 500 ms | B | sing-box's tailscale 1.106.3 `dohHeadStart` (`net/dns/resolver/forwarder.go:95`). |
 | `tailscale::control::rules::BACKUP_DELAY` | 200 ms | B | sing-box's tailscale 1.106.3 `wellKnownHostBackupDelay` (`net/dns/resolver/forwarder.go:100`). |
+| `tailscale::control::cert::CHECK_INTERVAL` | 3600 s | B | sing-box's tailscale 1.106.3 `certRefreshInterval` (`feature/acme/refresh.go:24`). Also the shortest wait after a failure, see `deliberate/vpn.md`. |
+| `tailscale::control::cert::ISSUE_TIMEOUT` | 120 s | B | sing-box's tailscale 1.106.3 bounds one refresh with it (`feature/acme/refresh.go:120`). |
+| `tailscale::control::cert::acme::RENEWAL_INFO_TIMEOUT` | 5 s | B | sing-box's tailscale 1.106.3 bounds the question for a renewal window with it (`feature/acme/cert.go:325`). |
+| `tailscale::control::cert::acme::TXT_TIMEOUT` | 500 ms | B | sing-box's tailscale 1.106.3 bounds the look for a TXT record already there with it (`feature/acme/cert.go:679`). |
+| `tailscale::control::cert::acme::POLL_INTERVAL` | 1 s | B | The pause between two looks at an order without a `Retry-After` in the ACME client of sing-box's tailscale 1.106.3, `golang.org/x/crypto v0.59.0` (`acme/rfc8555.go:315-319`). |
+| `tailscale::control::cert::acme::MAX_RESPONSE_BYTES` | 1 MiB | B | sing-box's tailscale 1.106.3, through `golang.org/x/crypto v0.59.0`, takes a certificate of at most this size (`acme/acme.go:64`, `maxCertSize`), and every other answer is smaller. |
 | `tailscale::control::map::MAX_SLEEP` | 300 s | B | sing-box's tailscale 1.106.3 `maxSleep` on a server-requested sleep (`control/controlclient/direct.go:1700`). |
 | `tailscale::control::map::SILENCE_LIMIT` | 120 s | B | sing-box's tailscale 1.106.3 `watchdogTimeout` (`control/controlclient/direct.go:1023`). |
 | `tailscale::control::map::DECODED_LIMIT` | `if cfg!(target_os = "ios") { 16 << 20 } else { DEFAULT_RESOURCE_LIMIT }` | O | One decoded map message under Concord's memory limits, where sing-box's tailscale 1.106.3 allows 1 GiB (`control/controlclient/direct.go:1475`): the default resource cap (`crates/common/src/budget.rs:11`), and 16 MiB on iOS, chosen under the 50 MiB the extension is allowed (`crates/engine/src/host.rs:56`). |

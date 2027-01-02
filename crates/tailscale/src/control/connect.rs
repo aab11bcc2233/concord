@@ -1,5 +1,6 @@
 //! A connection to the control server: HTTP/2 inside the server's Noise channel.
 
+use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::net::IpAddr;
@@ -14,7 +15,7 @@ use concord_tls::{TlsConnector, TlsOptions};
 use http::header::{CONNECTION, CONTENT_TYPE, HOST, LOCATION, RETRY_AFTER, UPGRADE};
 use http::{HeaderValue, Method, Request, Response, StatusCode, Uri};
 use http_body_util::{BodyExt as _, Empty, Full, Limited};
-use hyper::body::Incoming;
+use hyper::body::{Body, Incoming};
 use hyper::client::conn::{http1, http2};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde::{Deserialize, Serialize};
@@ -162,6 +163,13 @@ fn refusal(err: &io::Error) -> Option<&Refusal> {
 pub(crate) fn retry_after(err: &NodeError) -> Option<Duration> {
     match err {
         NodeError::Retry(err) => refusal(err)?.wait,
+        _ => None,
+    }
+}
+
+pub(crate) fn refused_with(err: &NodeError) -> Option<StatusCode> {
+    match err {
+        NodeError::Retry(err) => Some(refusal(err)?.status),
         _ => None,
     }
 }
@@ -351,7 +359,12 @@ async fn bounded<T, E: From<io::Error>>(work: impl Future<Output = Result<T, E>>
         .unwrap_or_else(|_| Err(io::Error::from(io::ErrorKind::TimedOut).into()))
 }
 
-async fn connect(env: &dyn Env, host: &str, port: u16, tls: bool) -> io::Result<BoxStream> {
+pub(super) async fn connect(
+    env: &dyn Env,
+    host: &str,
+    port: u16,
+    tls: bool,
+) -> io::Result<BoxStream> {
     let stream = env.dial(host, port, IpVersion::Dual).await?;
     if !tls {
         return Ok(stream);
@@ -361,11 +374,14 @@ async fn connect(env: &dyn Env, host: &str, port: u16, tls: bool) -> io::Result<
 }
 
 /// An HTTP/1.1 connection for one request, whose driver ends with the handle.
-async fn single_request(
+pub(super) async fn single_request<B>(
     stream: BoxStream,
     tasks: &Tasks,
-) -> io::Result<(http1::SendRequest<Empty<Bytes>>, AbortOnDropHandle<()>)> {
-    let handshake = http1::handshake::<_, Empty<Bytes>>(TokioIo::new(stream)).await;
+) -> io::Result<(http1::SendRequest<B>, AbortOnDropHandle<()>)>
+where
+    B: Body<Data = Bytes, Error = Infallible> + Send + 'static,
+{
+    let handshake = http1::handshake::<_, B>(TokioIo::new(stream)).await;
     let (sender, connection) = handshake.map_err(io::Error::other)?;
     let driver = tasks.spawn(async move {
         // The request and the upgrade report what goes wrong.
@@ -579,6 +595,17 @@ async fn refused(path: &str, response: Response<Incoming>) -> io::Error {
     })
 }
 
+/// The wait a `Retry-After` names, as seconds or as a date.
+pub(super) fn asked_wait(value: &str, now: OffsetDateTime) -> Option<Duration> {
+    match value.parse::<i64>() {
+        Ok(seconds) => u64::try_from(seconds).ok().map(Duration::from_secs),
+        Err(_) => {
+            let at = OffsetDateTime::parse(value, &Rfc2822).ok()?;
+            Duration::try_from(at - now).ok()
+        }
+    }
+}
+
 fn rate_limit_wait(
     status: StatusCode,
     retry_after: Option<&str>,
@@ -589,13 +616,7 @@ fn rate_limit_wait(
     if !limited {
         return None;
     }
-    let asked = retry_after.and_then(|value| match value.parse::<i64>() {
-        Ok(seconds) => u64::try_from(seconds).ok().map(Duration::from_secs),
-        Err(_) => {
-            let at = OffsetDateTime::parse(value, &Rfc2822).ok()?;
-            Duration::try_from(at - now).ok()
-        }
-    });
+    let asked = retry_after.and_then(|value| asked_wait(value, now));
     let usable = asked.filter(|wait| !wait.is_zero() && *wait <= RETRY_AFTER_MAX);
     Some(usable.unwrap_or_else(|| {
         RETRY_AFTER_MIN + rand::random_range(Duration::ZERO..RETRY_AFTER_JITTER)

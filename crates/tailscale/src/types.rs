@@ -15,6 +15,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::oneshot;
 use ts_keys::{DiscoPublicKey, NodeKeyPair, NodePublicKey};
 
+use crate::control::HttpsAccess;
 use crate::digest::Digest;
 use crate::wire::Prefix;
 
@@ -56,6 +57,7 @@ pub struct NodeConfig {
     pub accept_routes: bool,
     pub exit_node: String,
     pub exit_node_allow_lan_access: bool,
+    pub https: HttpsAccess,
 }
 
 #[async_trait]
@@ -160,6 +162,7 @@ pub(crate) struct Netmap {
     pub(crate) rules: Vec<Rule>,
     pub(crate) dns: DnsPlan,
     pub(crate) withheld: Vec<String>,
+    pub(crate) cert_name: Option<Arc<str>>,
     pub(crate) relays: Arc<RelayMap>,
     pub(crate) silent: bool,
     pub(crate) transport: Transport,

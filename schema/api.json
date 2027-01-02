@@ -691,6 +691,17 @@
       }
     },
     {
+      "name": "mesh.setHttps",
+      "kind": "unary",
+      "exec": "concurrent",
+      "params": {
+        "$ref": "#/$defs/MeshSetHttpsParams"
+      },
+      "result": {
+        "$ref": "#/$defs/Empty"
+      }
+    },
+    {
       "name": "mesh.ping",
       "kind": "unary",
       "exec": "concurrent",
@@ -5634,6 +5645,9 @@
           "items": {
             "$ref": "#/$defs/MeshPeer"
           }
+        },
+        "https": {
+          "$ref": "#/$defs/MeshHttps"
         }
       },
       "required": [
@@ -5642,7 +5656,8 @@
         "login",
         "name",
         "exitNode",
-        "peers"
+        "peers",
+        "https"
       ]
     },
     "MeshState": {
@@ -5813,6 +5828,59 @@
         "tx"
       ]
     },
+    "MeshHttps": {
+      "type": "object",
+      "properties": {
+        "offered": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/MeshHttpsState"
+        },
+        "name": {
+          "type": "string"
+        },
+        "fault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshHttpsFault"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retryAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "offered",
+        "state"
+      ]
+    },
+    "MeshHttpsState": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "issuing",
+        "ready",
+        "failed"
+      ]
+    },
+    "MeshHttpsFault": {
+      "type": "string",
+      "enum": [
+        "unsupported",
+        "rateLimited",
+        "unreachable",
+        "storage"
+      ]
+    },
     "MeshWatchParams": {
       "type": "object",
       "properties": {
@@ -5881,6 +5949,50 @@
         }
       ],
       "description": "What `mesh.login` signs in with."
+    },
+    "MeshSetHttpsParams": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "$ref": "#/$defs/MeshNetwork"
+        },
+        "https": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MeshHttpsPermit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "network"
+      ]
+    },
+    "MeshHttpsPermit": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "protected": {
+          "type": "boolean",
+          "description": "The core writes no key while this is false, see `docs/compatibility.md`."
+        }
+      },
+      "required": [
+        "name",
+        "to",
+        "protected"
+      ]
     },
     "MeshPingParams": {
       "type": "object",

@@ -750,7 +750,7 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   device; in both cases, route the target to `TAILSCALE` with a rule or set `dialer-proxy: TAILSCALE` on the node. A WireGuard outbound whose peers
   mix tailnet and non-tailnet endpoints fails to connect. Outbound ICMP ping and non-TCP/UDP protocols into the
   tailnet, inbound tailnet connections other than to listed ports (below), subnet or exit-node advertisement, ACL tags, SSH, Taildrop, `system_interface`,
-  relay/DERP serving and certificates are not supported.
+  relay/DERP serving and certificates other than the one of the node's own name (below) are not supported.
 - **Tailscale inbound ports:** tailnet peers reach nothing on the device by default. `mesh.tailscale.inbound` lists the
   ports of the node's own tailnet addresses that lead to the same port of the device's loopback, TCP and UDP
   separately:
@@ -773,6 +773,21 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   until the next apply. A core that a host drives ignores this key, with a warning, and takes the ports from
   `tailscaleInbound: {tcp, udp}` on each `config.apply`: an apply without the field opens none. mihomo has no
   equivalent; sing-box forwards every port and passes the connections through its router.
+- **Tailscale HTTPS:** a host may have the node serve one of its admitted TCP ports by HTTPS as well, on port 443 of the
+  node's own tailnet addresses, with `mesh.setHttps {network, https: {name, to, protected}}`. `name` is the node's own
+  name, which the user agreed to make public: every certificate is listed in public logs. `to` is the loopback port, and
+  `protected` says that the `certs` directory of the node's state is left out of the system's backups. The core then
+  registers with Let's Encrypt, without an email address, proves the name through the control server, keeps the
+  certificate and its keys in `certs`, readable by the owner alone, and renews it. It does none of this without the
+  call, for another name than the node has now, or with `protected` unset. The permit is not saved: a call without
+  `https` withdraws it, and so does a restart. Port 443 opens only while a certificate for that name is in use and `to`
+  is among the admitted ports, and an admitted port 443 of the host's stays as it is. The connection is relayed like that
+  of any admitted port, after the TLS is taken off, and speaks HTTP/1.1. After a failure the core waits an hour, or as
+  long as the certificate authority asks, before it tries again. `mesh.status` has it in `https`: `offered` says whether
+  the control server offers a certificate for `name`, and `state` is `idle`, `issuing`, `ready` or `failed`, the last
+  with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
+  `retryAt` in Unix milliseconds, absent when only a new permit brings another try. A profile cannot ask for this.
+  mihomo has no equivalent; sing-box offers the node's certificate to its TLS inbounds.
 - **EasyTier:** `type: easytier` nodes take mihomo's options and join the network with easytier-core, the engine mihomo
   embeds, which is part of every Concord build. A node starts on first use, is restarted with mihomo's backoff when it
   fails, and stops when a reload or a provider update removes it; `reset_network`, and a TUN starting with auto-detected
