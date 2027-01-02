@@ -124,16 +124,6 @@ enum Version {
 }
 
 fn validate(opts: &SnellOpts, udp: bool) -> Result<Version, BuildError> {
-    if opts.userkey.len() > 255 {
-        return Err(BuildError::invalid(
-            "snell userkey must be at most 255 bytes",
-        ));
-    }
-    if opts.version != 6 && (!opts.mode.is_empty() || !opts.userkey.is_empty()) {
-        return Err(BuildError::invalid(
-            "snell mode and userkey are only supported on version 6",
-        ));
-    }
     let version = match opts.version {
         0 => 1,
         5 => 4,

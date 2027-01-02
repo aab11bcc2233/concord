@@ -16,6 +16,10 @@ pub fn parse_prefix(text: &str) -> Option<(IpAddr, u8)> {
     (bits <= width(addr)).then_some((addr, bits))
 }
 
+/// What a TUN has for an address where the config names none.
+pub const DEFAULT_TUN_INET4: &str = "198.18.0.1/30";
+pub const DEFAULT_TUN_INET6: &str = "fdfe:dcba:9876::1/126";
+
 pub fn width(ip: IpAddr) -> u8 {
     if ip.is_ipv4() { 32 } else { 128 }
 }
@@ -280,6 +284,46 @@ pub fn merge_ranges<T: Copy + Ord>(ranges: &mut Vec<[T; 2]>, next: impl Fn(T) ->
         }
         joins
     });
+}
+
+/// `keep` without `remove`, where each is ascending and has nothing that overlaps.
+pub fn subtract_ranges(keep: Vec<[u128; 2]>, remove: &[[u128; 2]]) -> Vec<[u128; 2]> {
+    let mut left = Vec::with_capacity(keep.len());
+    let mut cuts = remove.iter().peekable();
+    for [start, end] in keep {
+        let mut rest = Some(start);
+        while let (Some(start), Some(&&[from, to])) = (rest, cuts.peek()) {
+            if from > end {
+                break;
+            }
+            if from > start {
+                left.push([start, from - 1]);
+            }
+            rest = (to < end).then(|| start.max(to + 1));
+            if rest.is_some() {
+                cuts.next();
+            }
+        }
+        left.extend(rest.map(|start| [start, end]));
+    }
+    left
+}
+
+/// `include` minus `exclude`, as the fewest prefixes, IPv4 first.
+pub fn subtract(include: &[IpCidr], exclude: &[IpCidr]) -> Vec<IpCidr> {
+    let mut out = Vec::new();
+    for v4 in [true, false] {
+        let merged = |list: &[IpCidr]| {
+            let own = list.iter().filter(|prefix| prefix.is_ipv4() == v4);
+            let mut ranges: Vec<[u128; 2]> = own.map(|prefix| prefix.range().into()).collect();
+            merge_ranges(&mut ranges, |last| last.saturating_add(1));
+            ranges
+        };
+        for [start, end] in subtract_ranges(merged(include), &merged(exclude)) {
+            out.extend(cover(v4, start, end));
+        }
+    }
+    out
 }
 
 pub fn range_contains<T: Copy + Ord>(ranges: &[[T; 2]], value: T) -> bool {

@@ -15,6 +15,7 @@ pub mod escape;
 mod excerpt;
 mod flow_protocol;
 pub mod http_text;
+pub mod lru;
 pub mod meta;
 pub mod options;
 pub mod plugin;

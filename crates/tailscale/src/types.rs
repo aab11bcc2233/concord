@@ -289,6 +289,12 @@ pub(crate) struct Region {
     pub(crate) nodes: Vec<RelayNode>,
 }
 
+impl Region {
+    pub(crate) fn can_be_home(&self) -> bool {
+        !self.no_measure_no_home && self.nodes.iter().any(|node| !node.stun_only)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RelayNode {
     pub(crate) name: String,

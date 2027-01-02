@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use concord_common::cidr::IpCidrSet;
+use concord_common::cidr::{DEFAULT_TUN_INET4, DEFAULT_TUN_INET6, IpCidrSet};
 use concord_common::{
     BoxStream, FlowHandler, FlowMeta, IcmpAnswer, Origin, SockOpts, Tasks, UdpFlow, UdpPayload,
     UdpReply, UdpRound,
@@ -26,9 +26,6 @@ pub(crate) mod redirect;
 
 use crate::engine::{Engine, GeneralPatch, TunPatch};
 use crate::error::Failure;
-
-const DEFAULT_INET4: &str = "198.18.0.1/30";
-const DEFAULT_INET6: &str = "fdfe:dcba:9876::1/126";
 
 /// mihomo's order: the core's dials bind past the device before its routes go in, and follow
 /// the routing table again only once the routes are gone. Sessions and resolver connections
@@ -146,7 +143,7 @@ fn ids<T: Copy + Into<u32>>(ids: &[T]) -> Vec<IdRange> {
 pub(crate) fn inet4_of(fake_ip_range: Option<IpCidr>) -> Option<Prefix> {
     match fake_ip_range {
         Some(range) => Prefix::new(range.addr, 30),
-        None => Prefix::parse(DEFAULT_INET4),
+        None => Prefix::parse(DEFAULT_TUN_INET4),
     }
 }
 
@@ -173,7 +170,7 @@ pub(crate) fn options_of(
             config.mtu
         },
         inet4_address: inet4.into_iter().collect(),
-        inet6_address: Prefix::parse(DEFAULT_INET6)
+        inet6_address: Prefix::parse(DEFAULT_TUN_INET6)
             .filter(|_| ipv6)
             .into_iter()
             .collect(),
@@ -438,7 +435,9 @@ mod tests {
         let config = TunConfig::default();
         assert_eq!(
             options_of(&config, None, true, &ResourceProfile::default()).inet6_address,
-            Prefix::parse(DEFAULT_INET6).into_iter().collect::<Vec<_>>()
+            Prefix::parse(DEFAULT_TUN_INET6)
+                .into_iter()
+                .collect::<Vec<_>>()
         );
         assert!(
             options_of(&config, None, false, &ResourceProfile::default())

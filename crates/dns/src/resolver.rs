@@ -21,10 +21,10 @@ use tokio::task::JoinHandle;
 
 use crate::client::{ClientRef, timed_out};
 use crate::dialer::{self, Cx};
-use crate::lru::{ArcCache, LruCache};
 use crate::record::{Trace, observed};
 use crate::trie::DomainTrie;
 use crate::{DomainMatch, IpMatch, msg};
+use concord_common::lru::{ArcCache, LruCache};
 
 pub(crate) use concord_common::dns_relay::DNS_TIMEOUT;
 const DEFAULT_CACHE_SIZE: usize = 4096;

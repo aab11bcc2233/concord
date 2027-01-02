@@ -2,8 +2,8 @@ use std::io;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+pub(super) use concord_common::dns_relay::DNS_TIMEOUT;
 use concord_common::mesh::ask_completed;
 use concord_common::sync::lock;
 use concord_common::{LookupIps, Tasks};
@@ -19,10 +19,6 @@ use super::launch::{Attempt, AttemptExit, NodeSlot};
 use super::probe::Probes;
 use super::slot::{ExitReason, GenerationEnv, SlotEvent, TailnetSlot, TunnelUpdate};
 use super::tailnet::{Sink, Wanted, listen_peerapi};
-
-/// mihomo's DNS request timeout, for a query to the node's resolver and for the node's own
-/// lookup of a control or relay host.
-pub(super) const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The node's last wish for its stack, which `supervise` carries out; a node that ends says so
 /// through `AttemptExit` or `SlotEvent::Fail` alone.
@@ -302,6 +298,7 @@ impl Drop for Tunnel {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use concord_common::mesh::MeshLogin;
     use concord_proxy::stack::DirectTx;

@@ -95,7 +95,6 @@ dto! {
     }
 
     pub struct MeshHttps {
-        pub offered: bool,
         pub state: MeshHttpsState,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         pub name: String,

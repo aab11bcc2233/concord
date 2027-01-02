@@ -115,7 +115,7 @@ fn read_source(bytes: &[u8]) -> Result<ParsedDocument, ComposeError> {
     read_document(bytes).map_err(ComposeError::at(Stage::Source))
 }
 
-/// A kept output was made from a source that read, so the source is not read again for it.
+/// A kept output that is not empty stands in for the source, which read when it was made.
 fn scripted(
     host: &dyn Host,
     recipe: &Recipe,

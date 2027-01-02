@@ -788,9 +788,9 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   `https` withdraws it, and so does a restart. Port 443 opens only while a certificate for that name is in use and `to`
   is no port the core itself listens on, and a port 443 among the admitted ports stays as it is. The connection is
   relayed like that of any admitted port, after the TLS is taken off, and speaks HTTP/1.1. After a failure the core
-  waits an hour, or as long as the certificate authority asks, up to a week, before it tries again. `mesh.status` has it in `https`: `offered` says whether
-  the control server offers a certificate for `name`, and `state` is `idle`, `issuing`, `ready` or `failed`, the last
-  with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
+  waits an hour, or as long as the certificate authority asks, up to a week, before it tries again. `mesh.status` has it
+  in `https`: `name` is there while the control server offers a certificate for it, and `state` is `idle`, `issuing`,
+  `ready` or `failed`, the last with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
   `retryAt` in Unix milliseconds, absent when only a new permit brings another try. A profile cannot ask for this.
   mihomo has no equivalent; sing-box offers the node's certificate to its TLS inbounds.
 - **EasyTier:** `type: easytier` nodes take mihomo's options and join the network with easytier-core, the engine mihomo

@@ -155,7 +155,10 @@ async fn a_certificate_is_ordered_once_and_kept_for_the_next_start() {
     bench.permit(Some(permit(NAME)));
     let node = bench.start().await;
     let kept = served(&node).await;
-    assert_eq!(kept.certs.current().cert, first.certs.current().cert);
+    assert_eq!(
+        kept.certs.live().unwrap().cert,
+        first.certs.live().unwrap().cert
+    );
     assert_eq!((bench.ca.accounts(), bench.ca.requests()), (1, 1));
     node.stop().await;
 }
@@ -266,7 +269,7 @@ async fn a_renewal_changes_the_certificate_in_place_and_one_that_ended_goes() {
     let bench = Bench::new().await;
     bench.permit(Some(permit(NAME)));
     let node = bench.start().await;
-    let old = served(&node).await.certs.current();
+    let old = served(&node).await.certs.live().unwrap();
     node.stop().await;
 
     bench.ca.set_days(180);
@@ -274,7 +277,10 @@ async fn a_renewal_changes_the_certificate_in_place_and_one_that_ended_goes() {
     let node = bench.start().await;
     let kept = until(&node, "the one on file", |told| told.served.is_some()).await;
     let kept = kept.served.unwrap();
-    let renewed = |_: &Certificate| kept.certs.current().cert != old.cert;
+    let renewed = |_: &Certificate| {
+        let now = kept.certs.live();
+        now.is_some_and(|now| now.cert != old.cert)
+    };
     until(&node, "a renewal", renewed).await;
     let next = served(&node).await;
     assert!(Arc::ptr_eq(&kept.certs, &next.certs) && next.certs.is_live());

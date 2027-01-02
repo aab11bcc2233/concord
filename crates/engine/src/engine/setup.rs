@@ -179,21 +179,16 @@ impl Engine {
                 plan.accept,
             )
             .await?;
-        let prepared_mitm = self
-            .mitm
-            .prepare_apply(
-                mitm_term,
-                super::mitm::Applied {
-                    section: built.mitm.clone(),
-                    modules: std::mem::take(&mut built.modules),
-                    limits: mitm_limits,
-                    trust: built.trust.clone(),
-                    pins,
-                    tasks: self.env.proxy_tasks.tasks(),
-                    etag_support: built.applied.general.etag_support,
-                },
-            )
-            .await?;
+        let mitm = super::mitm::Applied {
+            section: built.mitm.clone(),
+            modules: std::mem::take(&mut built.modules),
+            limits: mitm_limits,
+            trust: built.trust.clone(),
+            pins,
+            tasks: self.env.proxy_tasks.tasks(),
+            etag_support: built.applied.general.etag_support,
+        };
+        let prepared_mitm = self.mitm.prepare_apply(mitm_term, mitm).await?;
 
         let engine = Arc::clone(self);
         let warnings = built.warnings.read();

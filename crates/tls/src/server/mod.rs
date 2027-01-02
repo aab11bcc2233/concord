@@ -148,11 +148,7 @@ impl Certs {
         self.0.store(next.0.load_full());
     }
 
-    pub fn current(&self) -> Arc<CertifiedKey> {
-        self.0.load().key.clone()
-    }
-
-    fn live(&self) -> Option<Arc<CertifiedKey>> {
+    pub fn live(&self) -> Option<Arc<CertifiedKey>> {
         let held = self.0.load();
         let past = held.until.is_some_and(|until| SystemTime::now() >= until);
         (!past).then(|| held.key.clone())

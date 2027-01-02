@@ -5859,9 +5859,6 @@
     "MeshHttps": {
       "type": "object",
       "properties": {
-        "offered": {
-          "type": "boolean"
-        },
         "state": {
           "$ref": "#/$defs/MeshHttpsState"
         },
@@ -5887,7 +5884,6 @@
         }
       },
       "required": [
-        "offered",
         "state"
       ]
     },

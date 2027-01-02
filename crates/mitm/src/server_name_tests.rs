@@ -305,6 +305,8 @@ async fn quic_is_dropped_by_either_name_unless_one_is_left_out() {
     let by_address = flow_of(InboundKind::Tun, Address::new("203.0.113.9", 443));
     let mut address_sniffed = by_address.clone();
     address_sniffed.name.sniff("example.test");
+    let mut other_port = flow("other.test", 8443);
+    other_port.name.sniff("example.test");
     for (flow, reads, drops) in [
         (flow("other.test", 443), true, false),
         (sniffed("other.test", "example.test"), false, true),
@@ -314,6 +316,7 @@ async fn quic_is_dropped_by_either_name_unless_one_is_left_out() {
         (by_address, true, false),
         (address_sniffed, false, true),
         (flow("other.test", 8443), false, false),
+        (other_port, false, true),
     ] {
         let decided = (quic.reads_quic_name(&flow), quic.drop_quic(&flow));
         assert_eq!(decided, (reads, drops), "{:?}:{}", flow.name, flow.port);

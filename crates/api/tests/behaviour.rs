@@ -3636,7 +3636,7 @@ p = title=x
     assert_eq!(view.rules[0].line, 8);
     assert_eq!(
         view.rules[0].rule,
-        r"AND,((URL-REGEX,^https?://a\.test/x{1,2}),(USER-AGENT,Foo*))"
+        r#"AND,((URL-REGEX,"^https?://a\.test/x{1,2}"),(USER-AGENT,Foo*))"#
     );
     assert_eq!(
         view.rules[0].policy,
