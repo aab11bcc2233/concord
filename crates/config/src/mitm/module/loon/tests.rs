@@ -9,6 +9,8 @@ use crate::mitm::module::{
 };
 use crate::mitm::{BodyActionDef, HeaderEditDef, MapLocalBody, ScriptKind, UrlAction};
 
+mod mock_files;
+
 fn read(text: &str, values: &[(&str, &str)]) -> ModuleDef {
     let values: BTreeMap<String, String> = values
         .iter()
@@ -341,6 +343,29 @@ fn mock_request_body_answers_with_its_data() {
         )
     );
     assert_eq!(mock.content_type, "application/json");
+}
+
+#[test]
+fn a_plugin_s_unmarked_direct_node_and_fallback_servers_follow_the_profile_s() {
+    let def = read(
+        "[General]\ndirect-dns-server = 1.1.1.1\nproxy-dns-server = h3://dns.test/q\nfallback-dns-server = 8.8.8.8\n\n[Rewrite]\n^https://a\\.test/ad reject\n",
+        &[],
+    );
+    let appended = |server: &str| {
+        Some(ListEdit {
+            after: vec![server.to_string()],
+            ..ListEdit::default()
+        })
+    };
+    let network = &def.network;
+    assert_eq!(network.direct_nameserver, appended("1.1.1.1"));
+    assert_eq!(
+        network.proxy_server_nameserver,
+        appended("https://dns.test/q#h3=true")
+    );
+    assert_eq!(network.fallback, appended("8.8.8.8"));
+    assert_eq!(network.nameserver, None);
+    assert_eq!(network.lines, [2, 3, 4]);
 }
 
 #[test]

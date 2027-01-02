@@ -407,7 +407,7 @@ fn read_hosts(reader: &mut Reader<'_>, hosts: &Map<String, Value>, lines: Option
         };
         let read = reader
             .network
-            .read_host(&format!("{host} = {targets}"), line);
+            .read_whole_host(&format!("{host} = {targets}"), line);
         reader.note_refused(line, read, None);
     }
 }

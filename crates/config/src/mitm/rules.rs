@@ -8,6 +8,7 @@ use http::header::{HeaderMap, HeaderName, HeaderValue};
 
 use super::heads::HeadConditionsDef;
 use super::issue::LineError;
+use super::module::is_url;
 use super::pattern::{check_multiline, check_pattern};
 use super::text::{
     Field, decode_base64, key_value, quote, remainder, split_fields, texts, unquote,
@@ -186,6 +187,7 @@ fn url_action_of(text: &str) -> Result<UrlAction, LineError> {
         .ok_or_else(|| LineError::unknown(format!("unknown type {}", quote(text))))
 }
 
+/// `Unsupported` only for a header that frames the message, which a Loon line goes without.
 pub(crate) fn rewritable_header(name: &str) -> Result<HeaderName, LineError> {
     let name = canonical_header(name);
     if matches!(name.as_str(), "Content-Length" | "Transfer-Encoding") {
@@ -377,7 +379,18 @@ fn leading_field(text: &str) -> Option<(String, &str)> {
     None
 }
 
-pub(crate) fn mime_by_extension(name: &str) -> Option<&'static str> {
+/// The content type the extension of a file's path or URL tells, whose query does not count.
+pub(crate) fn mime_of_file(data: &str) -> &'static str {
+    let url = unquote(data);
+    let name = if is_url(url) {
+        url.split(['?', '#']).next().unwrap_or_default()
+    } else {
+        data
+    };
+    mime_by_extension(name).unwrap_or("application/octet-stream")
+}
+
+fn mime_by_extension(name: &str) -> Option<&'static str> {
     let ext = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "avif" => "image/avif",
@@ -424,10 +437,7 @@ pub fn parse_map_local(line: &str, request: bool) -> Result<MapLocalDef, LineErr
             "application/octet-stream",
         ),
         "json" => (MapLocalBody::Text, "application/json"),
-        "" | "file" => (
-            MapLocalBody::File { base64: false },
-            mime_by_extension(data).unwrap_or("application/octet-stream"),
-        ),
+        "" | "file" => (MapLocalBody::File { base64: false }, mime_of_file(data)),
         other => {
             return Err(LineError::unknown(format!(
                 "unknown data-type {}",

@@ -8,14 +8,15 @@ use serde_json::{Map, Value};
 
 use super::action::{content_type, jq_path, json_edit, local};
 use super::condition::Match;
-use super::{Out, Refusal, unreadable};
+use super::{Out, Refusal, refused, unreadable};
 use crate::mitm::module::arguments::{ArgumentDef, Arguments, Expansion};
-use crate::mitm::rules::{header_value, mock_status, rewritable_header};
+use crate::mitm::module::is_url;
+use crate::mitm::rules::{header_value, mime_of_file, mock_status, rewritable_header};
 use crate::mitm::script::split_script_line;
 use crate::mitm::text::{decode_base64, key_value, unquote};
 use crate::mitm::{
-    BodyActionDef, BodyRewriteDef, HeadConditionsDef, HeaderEditDef, HeaderRewriteDef, LineError,
-    MapLocalBody, UrlAction, UrlRewriteDef, parse_url_rewrite,
+    BodyActionDef, BodyRewriteDef, HeadConditionsDef, HeaderEditDef, HeaderRewriteDef, IssueKind,
+    LineError, MapLocalBody, UrlAction, UrlRewriteDef, parse_url_rewrite,
 };
 
 struct Token {
@@ -139,7 +140,7 @@ pub(in crate::mitm::module) fn read_legacy(
     Ok(match verb {
         "header-add" | "header-del" | "header-replace" | "header-replace-regex" => {
             match header_edits(verb, &values) {
-                Ok(edits) => {
+                Ok((edits, left_out)) => {
                     let copies = edits.len().saturating_sub(1);
                     expansion.charge(copies.saturating_mul(pattern.len()))?;
                     edits
@@ -152,6 +153,7 @@ pub(in crate::mitm::module) fn read_legacy(
                                 edit,
                             }))
                         })
+                        .chain(left_out.into_iter().map(|err| Out::Without(refused(err))))
                         .collect()
                 }
                 Err(err) => vec![Out::Header(Err(err))],
@@ -197,7 +199,11 @@ fn reject(action: &str, matched: &Match) -> Option<Out> {
 
 /// One edit per header the line names: `header-add A a B b`, `header-del A B`,
 /// `header-replace-regex A re with B re with` (Loon's rewrite docs, on request headers).
-fn header_edits(verb: &str, values: &[&str]) -> Result<Vec<HeaderEditDef>, LineError> {
+/// Beside them, why each header that frames the message is left out; an error when all are.
+fn header_edits(
+    verb: &str,
+    values: &[&str],
+) -> Result<(Vec<HeaderEditDef>, Vec<LineError>), LineError> {
     let width = match verb {
         "header-del" => 1,
         "header-replace-regex" => 3,
@@ -208,23 +214,31 @@ fn header_edits(verb: &str, values: &[&str]) -> Result<Vec<HeaderEditDef>, LineE
             "{verb} takes {width} values per header"
         )));
     }
-    values
-        .chunks(width)
-        .map(|chunk| {
-            let name = rewritable_header(chunk.first().copied().unwrap_or_default())?;
-            let value = |at: usize| header_value(chunk.get(at).copied().unwrap_or_default());
-            Ok(match verb {
-                "header-add" => HeaderEditDef::Add(name, value(1)?),
-                "header-replace" => HeaderEditDef::Replace(name, value(1)?),
-                "header-del" => HeaderEditDef::Del(name),
-                _ => HeaderEditDef::ReplaceRegex(
-                    name,
-                    chunk.get(1).copied().unwrap_or_default().to_string(),
-                    chunk.get(2).copied().unwrap_or_default().to_string(),
-                ),
-            })
-        })
-        .collect()
+    let (mut edits, mut left_out) = (Vec::new(), Vec::new());
+    for chunk in values.chunks(width) {
+        let name = match rewritable_header(chunk.first().copied().unwrap_or_default()) {
+            Err(err) if err.kind == IssueKind::Unsupported => {
+                left_out.push(err);
+                continue;
+            }
+            name => name?,
+        };
+        let value = |at: usize| header_value(chunk.get(at).copied().unwrap_or_default());
+        edits.push(match verb {
+            "header-add" => HeaderEditDef::Add(name, value(1)?),
+            "header-replace" => HeaderEditDef::Replace(name, value(1)?),
+            "header-del" => HeaderEditDef::Del(name),
+            _ => HeaderEditDef::ReplaceRegex(
+                name,
+                chunk.get(1).copied().unwrap_or_default().to_string(),
+                chunk.get(2).copied().unwrap_or_default().to_string(),
+            ),
+        });
+    }
+    if edits.is_empty() {
+        return Err(left_out.swap_remove(0));
+    }
+    Ok((edits, left_out))
 }
 
 fn replacements(values: &[&str]) -> Result<BodyActionDef, LineError> {
@@ -355,9 +369,12 @@ fn mock_def(
         let (key, value) = key_value(value)?;
         params.insert(key, value);
     }
-    let kind = params.get("data-type").copied().unwrap_or("text");
-    let content_type = content_type(kind)
-        .ok_or_else(|| LineError::unknown(format!("unknown data-type {kind:?}")))?;
+    let content_type = match (params.get("data-type"), params.get("data-path")) {
+        (Some(kind), _) => content_type(kind)
+            .ok_or_else(|| LineError::unknown(format!("unknown data-type {kind:?}")))?,
+        (None, Some(path)) if is_url(path) => mime_of_file(path),
+        (None, _) => "text/plain; charset=utf-8",
+    };
     let base64 = params
         .get("mock-data-is-base64")
         .is_some_and(|flag| flag.eq_ignore_ascii_case("true"));

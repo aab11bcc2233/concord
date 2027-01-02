@@ -7,6 +7,8 @@ use crate::mitm::module::{
 };
 use crate::mitm::{BodyActionDef, HeaderEditDef, ScriptKind};
 
+mod partly_read_tests;
+
 fn read(text: &str) -> ModuleDef {
     let none = BTreeMap::new();
     let environment = Environment {

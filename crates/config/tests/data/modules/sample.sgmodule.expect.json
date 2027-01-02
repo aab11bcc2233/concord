@@ -88,7 +88,7 @@
     "59": "HeaderRewriteDef { response: false, pattern: \"^https:\\\\/\\\\/api\\\\.a\\\\.test\\\\/\", conditions: HeadConditionsDef { request: None, response: None }, edit: Del(\"cookie\") }",
     "60": "HeaderRewriteDef { response: false, pattern: \"^https:\\\\/\\\\/api\\\\.a\\\\.test\\\\/\", conditions: HeadConditionsDef { request: None, response: None }, edit: Replace(\"user-agent\", \"Sample/1.0\") }",
     "61": "HeaderRewriteDef { response: true, pattern: \"^https:\\\\/\\\\/api\\\\.a\\\\.test\\\\/\", conditions: HeadConditionsDef { request: None, response: None }, edit: ReplaceRegex(\"set-cookie\", \"(a)=1\", \"$1=2\") }",
-    "62": "error Unknown: unknown action \"url\""
+    "62": "HeaderRewriteDef { response: false, pattern: \"^https?:\\\\/\\\\/(docs|wiki)\\\\.a\\\\.test\\\\/\", conditions: HeadConditionsDef { request: None, response: None }, edit: Text(\"(\\\\r\\\\n)Accept-Language:.+(\\\\r\\\\n)\", \"$1Accept-Language: en-us$2\") }"
   },
   "body-rewrite": {
     "65": "BodyRewriteDef { response: true, pattern: \"^https:\\\\/\\\\/api\\\\.a\\\\.test\\\\/v1\\\\/feed\", conditions: HeadConditionsDef { request: None, response: None }, action: Replace([(\"\\\"promo\\\":true\", \"\\\"promo\\\":false\")]) }",

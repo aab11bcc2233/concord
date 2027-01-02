@@ -32,6 +32,8 @@ pub(super) enum Out {
     MapLocal(Read<MapLocalDef>),
     RequestBodyMock(Read<MapLocalDef>),
     Script(ScriptDef),
+    /// A part the line goes without, and why.
+    Without(Refusal),
 }
 
 /// A line of the new syntax: `request if`, `response if`, or a trigger before `then`.
@@ -58,7 +60,7 @@ pub(super) fn read_new(
         captures: HashMap::new(),
     };
     if is_script {
-        return Ok(script::read(&mut cursor, &mut scope)?.map(|def| vec![Out::Script(def)]));
+        return script::read(&mut cursor, &mut scope);
     }
     let response = match cursor.next() {
         Some(Token::Word(phase)) if phase == "request" => false,

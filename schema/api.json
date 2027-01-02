@@ -7522,6 +7522,36 @@
             }
           ]
         },
+        "directNameserver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MitmListEdit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proxyServerNameserver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MitmListEdit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MitmListEdit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "fakeIpFilter": {
           "anyOf": [
             {

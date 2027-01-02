@@ -61,7 +61,8 @@ impl ListEdit {
     }
 }
 
-/// In mihomo's keys: `dns.nameserver`, `dns.default-nameserver`, `dns.fake-ip-filter`,
+/// In mihomo's keys: `dns.nameserver`, `dns.default-nameserver`, `dns.direct-nameserver`,
+/// `dns.proxy-server-nameserver`, `dns.fallback`, `dns.fake-ip-filter`,
 /// `dns.nameserver-policy`, `hosts`, `tun.route-address`, `tun.route-exclude-address` and
 /// the host's proxy bypass list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -71,6 +72,12 @@ pub struct NetworkDef {
     pub nameserver: Option<ListEdit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_nameserver: Option<ListEdit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direct_nameserver: Option<ListEdit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxy_server_nameserver: Option<ListEdit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<ListEdit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fake_ip_filter: Option<ListEdit>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -107,6 +114,9 @@ impl NetworkDef {
 enum Key {
     PlainDns,
     EncryptedDns,
+    DirectDns,
+    ProxyDns,
+    FallbackDns,
     FakeIpFilter,
     RouteExclude,
     Bypass,
@@ -127,11 +137,67 @@ pub(super) struct NetworkEdits {
     pub(super) loon: bool,
 }
 
+/// What `parse` takes of `items`, and the rest quoted; an error when it takes none of them.
+fn usable(
+    items: &[&str],
+    parse: impl Fn(&str) -> Option<String>,
+) -> Result<(Vec<String>, LeftOut), Refused> {
+    let (mut taken, mut left_out) = (Vec::new(), Vec::new());
+    for item in items {
+        match parse(item) {
+            Some(value) => taken.push(value),
+            None => left_out.push(quote(item)),
+        }
+    }
+    match left_out.first() {
+        Some(first) if taken.is_empty() => Err(Refused::Unreadable(first.clone())),
+        _ => Ok((taken, left_out)),
+    }
+}
+
+enum HostTarget {
+    Servers(Vec<String>),
+    Names(Vec<String>),
+}
+
+/// `domain = address[, address]`, `domain = alias` or `domain = server:<dns server>`.
+fn host_target(text: &str) -> Result<(&str, HostTarget, LeftOut), Refused> {
+    let (host, value) = text
+        .split_once('=')
+        .map(|(host, value)| (host.trim(), value.trim()))
+        .filter(|(host, value)| is_host(host) && !value.is_empty())
+        .ok_or_else(|| Refused::Unreadable("expected domain = address".to_string()))?;
+    if let Some(server) = value
+        .get(..7)
+        .filter(|head| head.eq_ignore_ascii_case("server:"))
+        .and_then(|_| value.get(7..))
+    {
+        let server = dns_server(server).ok_or_else(|| Refused::Unreadable(quote(server)))?;
+        return Ok((host, HostTarget::Servers(vec![server]), LeftOut::new()));
+    }
+    if value.starts_with(SCRIPT_PREFIX) {
+        let script = vec![value.to_string()];
+        return Ok((host, HostTarget::Names(script), LeftOut::new()));
+    }
+    let items: Vec<&str> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .collect();
+    let (names, left_out) = usable(&items, |item| {
+        (item.parse::<IpAddr>().is_ok() || is_host(item)).then(|| item.to_string())
+    })?;
+    Ok((host, HostTarget::Names(names), left_out))
+}
+
 /// Why a `[General]` or `[Host]` line was not taken.
 pub(super) enum Refused {
     Setting,
     Unreadable(String),
 }
+
+/// The items a line that was taken goes without, quoted.
+type LeftOut = Vec<String>;
 
 impl NetworkEdits {
     /// A `[General]` line other than `force-http-engine-hosts`.
@@ -140,7 +206,7 @@ impl NetworkEdits {
         key: &str,
         value: &str,
         line: u32,
-    ) -> Result<(), Refused> {
+    ) -> Result<LeftOut, Refused> {
         let (mark, value) = list_mark(value);
         let items: Vec<&str> = value
             .split(',')
@@ -160,11 +226,20 @@ impl NetworkEdits {
         ) {
             self.loon = true;
         }
+        let mut left_out = LeftOut::new();
         match key {
-            "dns-server" => self.edit(Key::PlainDns, mark, read(dns_server)?)?,
-            "encrypted-dns-server" | "doh-server" | "doh3-server" | "doq-server" => {
-                self.edit(Key::EncryptedDns, mark, read(dns_server)?)?
+            "dns-server" | "encrypted-dns-server" | "doh-server" | "doh3-server" | "doq-server" => {
+                let servers;
+                (servers, left_out) = usable(&items, dns_server)?;
+                let list = match key {
+                    "dns-server" => Key::PlainDns,
+                    _ => Key::EncryptedDns,
+                };
+                self.edit(list, mark, servers)?
             }
+            "direct-dns-server" => self.edit(Key::DirectDns, mark, read(dns_server)?)?,
+            "proxy-dns-server" => self.edit(Key::ProxyDns, mark, read(dns_server)?)?,
+            "fallback-dns-server" => self.edit(Key::FallbackDns, mark, read(dns_server)?)?,
             "skip-proxy" => self.edit(Key::Bypass, mark, plain(&items))?,
             "tun-excluded-routes" | "bypass-tun" => {
                 self.edit(Key::RouteExclude, mark, read(route)?)?
@@ -177,7 +252,7 @@ impl NetworkEdits {
             _ => return Err(Refused::Setting),
         }
         self.def.lines.push(line);
-        Ok(())
+        Ok(left_out)
     }
 
     /// An empty list, as an argument left empty makes one, would clear the profile's.
@@ -189,40 +264,28 @@ impl NetworkEdits {
         Ok(())
     }
 
-    /// `domain = address[, address]`, `domain = alias` or `domain = server:<dns server>`.
-    pub(super) fn read_host(&mut self, text: &str, line: u32) -> Result<(), Refused> {
-        let (host, value) = text
-            .split_once('=')
-            .map(|(host, value)| (host.trim(), value.trim()))
-            .filter(|(host, value)| is_host(host) && !value.is_empty())
-            .ok_or_else(|| Refused::Unreadable("expected domain = address".to_string()))?;
-        if let Some(server) = value
-            .get(..7)
-            .filter(|head| head.eq_ignore_ascii_case("server:"))
-            .and_then(|_| value.get(7..))
-        {
-            let server = dns_server(server).ok_or_else(|| Refused::Unreadable(quote(server)))?;
-            self.policy.insert(host.to_string(), (vec![server], line));
-        } else if value.starts_with(SCRIPT_PREFIX) {
-            let script = vec![value.to_string()];
-            self.hosts.insert(host.to_string(), (script, line));
-        } else {
-            let targets: Vec<String> = value
-                .split(',')
-                .map(str::trim)
-                .filter(|item| !item.is_empty())
-                .map(String::from)
-                .collect();
-            if let Some(bad) = targets
-                .iter()
-                .find(|target| target.parse::<IpAddr>().is_err() && !is_host(target))
-            {
-                return Err(Refused::Unreadable(quote(bad)));
-            }
-            self.hosts.insert(host.to_string(), (targets, line));
+    pub(super) fn read_host(&mut self, text: &str, line: u32) -> Result<LeftOut, Refused> {
+        let (host, target, left_out) = host_target(text)?;
+        self.add_host(host, target, line);
+        Ok(left_out)
+    }
+
+    /// As [`Self::read_host`], for a Stash entry, which one bad address refuses whole.
+    pub(super) fn read_whole_host(&mut self, text: &str, line: u32) -> Result<LeftOut, Refused> {
+        let (host, target, left_out) = host_target(text)?;
+        if let Some(bad) = left_out.into_iter().next() {
+            return Err(Refused::Unreadable(bad));
         }
+        self.add_host(host, target, line);
+        Ok(LeftOut::new())
+    }
+
+    fn add_host(&mut self, host: &str, target: HostTarget, line: u32) {
+        match target {
+            HostTarget::Servers(servers) => self.policy.insert(host.to_string(), (servers, line)),
+            HostTarget::Names(names) => self.hosts.insert(host.to_string(), (names, line)),
+        };
         self.def.lines.push(line);
-        Ok(())
     }
 
     /// Surge reads its plain servers only for the encrypted ones' domains once any encrypted
@@ -264,6 +327,9 @@ impl NetworkEdits {
             (_, Some(encrypted)) => Some(encrypted),
             (plain, None) => plain,
         };
+        def.direct_nameserver = fold(Key::DirectDns);
+        def.proxy_server_nameserver = fold(Key::ProxyDns);
+        def.fallback = fold(Key::FallbackDns);
         def.fake_ip_filter = fold(Key::FakeIpFilter);
         def.route_exclude_address = fold(Key::RouteExclude);
         def.bypass_domain = fold(Key::Bypass);

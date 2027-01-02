@@ -509,6 +509,60 @@ fn a_module_s_unreadable_dns_server_leaves_the_profile_loading() {
 }
 
 #[test]
+fn modules_edit_the_direct_node_and_fallback_servers_apart_from_the_main_ones() {
+    let base = BASE.replace(
+        "[1.1.1.1]",
+        "[1.1.1.1]\n  direct-nameserver: [1.0.0.1]\n  proxy-server-nameserver: [1.0.0.2]\n  fallback: [1.0.0.3]",
+    );
+    let lists = |modules: &str| {
+        let text = format!("{base}mitm:\n  enable: true\n  modules:\n{modules}");
+        let dns = load_str(&text, &LoadOptions::default()).unwrap().dns;
+        assert!(!dns.fallback_lazy_query);
+        [
+            dns.nameserver,
+            dns.direct_nameserver,
+            dns.proxy_server_nameserver,
+            dns.fallback,
+        ]
+        .map(|list| {
+            let servers: Vec<String> = list.iter().map(|server| server.text.clone()).collect();
+            servers.join(" ")
+        })
+    };
+    let own = ["1.1.1.1", "1.0.0.1", "1.0.0.2", "1.0.0.3"];
+    let first = "[General]\ndirect-dns-server = %INSERT% 8.0.0.1\nproxy-dns-server = %APPEND% https://dns.test/q\nfallback-dns-server = 8.0.0.3, system\n";
+    let second = "[General]\ndirect-dns-server = %APPEND% 9.0.0.1\nproxy-dns-server = 9.0.0.2\nfallback-dns-server = %INSERT% 9.0.0.3\n";
+    assert_eq!(
+        lists(&inline("first", first)),
+        [
+            "1.1.1.1",
+            "8.0.0.1 1.0.0.1",
+            "1.0.0.2 https://dns.test/q",
+            "8.0.0.3 system://",
+        ]
+    );
+    let both = inline("first", first) + &inline("second", second);
+    assert_eq!(
+        lists(&both),
+        [
+            "1.1.1.1",
+            "8.0.0.1 1.0.0.1 9.0.0.1",
+            "9.0.0.2",
+            "9.0.0.3 8.0.0.3 system://",
+        ]
+    );
+    let off = both.replace("      text: |", "      enabled: false\n      text: |");
+    assert_eq!(lists(&off), own);
+    for line in ["fallback-dns-server =", "fallback-dns-server = nonsense"] {
+        assert_eq!(
+            lists(&inline("m", &format!("[General]\n{line}\n"))),
+            own,
+            "{line}"
+        );
+    }
+}
+
+#[test]
 fn a_module_can_replace_the_system_resolver() {
     let servers = |text: &str| -> Vec<String> {
         let loaded = load_str(text, &LoadOptions::default()).unwrap();

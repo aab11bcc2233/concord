@@ -1022,6 +1022,11 @@ reason. Conditions and logical rules in a module nest at most 32 deep; a line pa
 reason. A module's text may be at most 64 MiB, or 8 MiB on iOS, and a longer module is refused. Filling its arguments
 in, and repeating what a line says for each thing it gives, may add as much again; what goes past is left out with the
 reason.
+A line loses only the part that does not read where the rest stands without it, and the part is listed with the
+reason: a server in a `[General]` DNS list, an address in `[Host]`, an edit of `Content-Length` or
+`Transfer-Encoding` on a Loon line with other actions, and an option Loon does not have or a `timeout` that does not
+read on a script of its `if … then` syntax, which then gets the default limit. A line left with nothing is left out
+whole, as is one whose condition, URL, or option on whether the script runs or gets the body does not read.
 A requirement's `CORE_VERSION` and `SYSTEM` come from Concord, and `LANGUAGE` and, on macOS and iOS, `SYSTEM_VERSION`
 from the host (`mitm.module-language` and `mitm.module-system-version` in a profile). `SYSTEM_VERSION` reads as
 `Version 17.4.1 (Build 21E236)`; `<`, `<=`, `>` and `>=`, and `=` and `!=` beside a bare version, compare its numbers
@@ -1041,7 +1046,8 @@ a URL rewrite, leaves its line out as `runtimeValue`; a condition the MITM lists
 the URL and the method, as `condition`. A batch of JSON edits becomes one jq filter and a batch of body replacements
 one rewrite; a batch of header edits is one rewrite per header. `reject_video` answers with an empty `video/mp4`
 body, `response.json.jq_file` names a jq file fetched as a script is, and a mock whose file is base64 is decoded when
-the rules are built. In Loon's old syntax a script's URL regex ignores case, as Loon's does, and
+the rules are built. A mock's file goes with the content type its line names, whatever the file is called; in the old
+syntax a line without `data-type` takes it from the extension in the file's URL. In Loon's old syntax a script's URL regex ignores case, as Loon's does, and
 `argument=[{a},{b}]` hands the script its arguments as a JSON object. A JSON key path that starts with `$.`, which
 authors write though Loon does not document it, starts at the body's root. The value of `json.add` and
 `json.replace` in the `if … then` form may be a JSON object such as `{}`, which Loon documents only in its old syntax;
@@ -1052,7 +1058,9 @@ and `echo-response` sends a file the host fetches, with the type and headers wri
 `force-cellular`, `multi-interface` and `via-interface` are dropped, as Concord does not pick interfaces. A task has
 no time limit in Quantumult X and gets Concord's longest, 60 s; one with `require-devices` is left out as
 `requirement`. `skip_src_ip` leaves those clients out of decryption; `skip_dst_ip`, which needs the address a host
-resolves to, is left out as `setting`. `[rewrite_remote]` and `[filter_remote]` name files the host fetches itself.
+resolves to, is left out as `setting`. Surge's rules (`DOMAIN, a.test, reject`) and its rejecting
+rewrites (`pattern - reject`) are read in a snippet too, as Surge's `[Header Rewrite]` reads `request-header` and
+`response-header` lines written Quantumult X's way. `[rewrite_remote]` and `[filter_remote]` name files the host fetches itself.
 A Quantumult X body script (`script-request-body`, `script-response-body`, `script-analyze-echo-response`) takes the
 body as `bodyBytes`, an `ArrayBuffer`, beside `body`, and may give back either in `$done`; given both, with `body` as
 it came, `bodyBytes` counts. `body` is a string when the body is UTF-8 and a `Uint8Array` when it is not, so binary
@@ -1075,6 +1083,12 @@ module's `DOMAIN-SET` becomes a `domain` provider of format `domain-set`, so `.e
 `example.com` too, as in Surge.
 A text is read as a Stash override when one of the top-level keys only an override has comes before any `[Section]`
 line; one that is not YAML comes back with the line it breaks at.
+`direct-dns-server`, `proxy-dns-server` and `fallback-dns-server` in `[General]`, which Surge's manual does not list,
+edit the profile's `dns.direct-nameserver`, `dns.proxy-server-nameserver` and `dns.fallback` as `dns-server` edits
+`dns.nameserver`, with the same marks. The fallback servers stay out of the main list. With `fallback-filter` at its
+defaults their answer is used only when the main servers fail or give no address, but they are sent every address
+lookup the main servers are, at the same time, unless the profile sets `fallback-lazy-query`. A `fallback-filter` the
+profile sets applies to them too.
 In every format, a rewrite of `Content-Length` or `Transfer-Encoding` and a mock with a status under 200 are left out.
 So is a setting that lists no DNS server, skipped proxy, excluded route or real-IP name, which changes nothing in the
 profile; only a Stash `fake-ip-filter: []` marked `#!replace` empties the profile's.

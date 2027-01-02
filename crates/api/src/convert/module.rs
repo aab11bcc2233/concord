@@ -154,6 +154,9 @@ project_struct! {
     fn network(NetworkDef) -> MitmModuleNetwork {
         nameserver: nameserver.map(list_edit),
         default_nameserver: default_nameserver.map(list_edit),
+        direct_nameserver: direct_nameserver.map(list_edit),
+        proxy_server_nameserver: proxy_server_nameserver.map(list_edit),
+        fallback: fallback.map(list_edit),
         fake_ip_filter: fake_ip_filter.map(list_edit),
         nameserver_policy: domain_entries(nameserver_policy),
         hosts: domain_entries(hosts),
@@ -430,6 +433,9 @@ mod tests {
         NetworkDef {
             nameserver: Some(edit.clone()),
             default_nameserver: None,
+            direct_nameserver: Some(edit.clone()),
+            proxy_server_nameserver: None,
+            fallback: None,
             fake_ip_filter: Some(edit.clone()),
             nameserver_policy: vec![DomainEntry {
                 domain: "a.test".into(),
@@ -448,6 +454,7 @@ mod tests {
         let edit = json!({"replace": true, "before": ["1.1.1.1"], "after": ["8.8.8.8"]});
         json!({
             "nameserver": edit,
+            "directNameserver": edit,
             "fakeIpFilter": edit,
             "nameserverPolicy": [{"domain": "a.test", "values": ["1.1.1.1"]}],
             "routeAddress": ["10.0.0.0/8"],

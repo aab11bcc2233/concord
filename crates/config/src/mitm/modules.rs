@@ -323,6 +323,9 @@ impl Modules {
         for (key, edit) in [
             ("nameserver", &network.nameserver),
             ("default-nameserver", &network.default_nameserver),
+            ("direct-nameserver", &network.direct_nameserver),
+            ("proxy-server-nameserver", &network.proxy_server_nameserver),
+            ("fallback", &network.fallback),
             ("fake-ip-filter", &network.fake_ip_filter),
         ] {
             if let Some(edit) = edit {
@@ -467,6 +470,9 @@ fn merged_network<'a>(modules: impl Iterator<Item = &'a AppliedModule>) -> Netwo
     let mut merged = NetworkDef {
         nameserver: edit(|network| &network.nameserver),
         default_nameserver: edit(|network| &network.default_nameserver),
+        direct_nameserver: edit(|network| &network.direct_nameserver),
+        proxy_server_nameserver: edit(|network| &network.proxy_server_nameserver),
+        fallback: edit(|network| &network.fallback),
         fake_ip_filter: edit(|network| &network.fake_ip_filter),
         route_exclude_address: edit(|network| &network.route_exclude_address),
         bypass_domain: edit(|network| &network.bypass_domain),

@@ -34,7 +34,7 @@
     "17": "BodyRewriteDef { response: false, pattern: \"^https?:\\\\/\\\\/api\\\\.a\\\\.test\\\\/v1\\\\/post\", conditions: HeadConditionsDef { request: None, response: None }, action: Jq(\".client.debug = false\") }"
   },
   "map-local": {
-    "23": "MapLocalDef { pattern: \"^https?:\\\\/\\\\/api\\\\.a\\\\.test\\\\/v1\\\\/echo\", conditions: HeadConditionsDef { request: None, response: None }, body: File { base64: false }, data: \"https://cdn.example.com/blank.json\", status: 200, header: {\"content-type\": \"application/json\"}, content_type: \"application/json\", request: false }"
+    "23": "MapLocalDef { pattern: \"^https?:\\\\/\\\\/api\\\\.a\\\\.test\\\\/v1\\\\/echo\", conditions: HeadConditionsDef { request: None, response: None }, body: File { base64: false }, data: \"https://cdn.example.com/blank.json\", status: 200, header: {\"content-type\": \"application/json\"}, content_type: \"application/octet-stream\", request: false }"
   },
   "request-body-mock": {},
   "script": {
