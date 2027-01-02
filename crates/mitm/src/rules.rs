@@ -16,6 +16,7 @@ use crate::pattern::Pattern;
 use crate::regexes::Regexes;
 use crate::script::{Script, ScriptKind};
 use crate::shortage::Shortage;
+use crate::target::TargetUrl;
 use crate::view::{HeaderAction, LineView};
 
 pub(crate) use concord_config::mitm::UrlAction;
@@ -45,6 +46,7 @@ pub struct UrlRewrite {
     head: Option<Pattern>,
     pub replacement: String,
     pub action: UrlAction,
+    same_host: bool,
     /// The module whose line it is; none for the profile's own.
     pub(crate) module: Option<Arc<str>>,
 }
@@ -142,6 +144,7 @@ pub(crate) fn compile_url_rewrite(
         head: head.map(|p| Pattern::new(p, regexes)).transpose()?,
         replacement: def.replacement.clone(),
         action: def.action,
+        same_host: def.same_host,
         module: None,
     })
 }
@@ -400,12 +403,13 @@ impl Rules {
             })
     }
 
+    /// The first rewrite that applies, what it gives, and where a `Header` one sends the request.
     pub(crate) fn rewrite_url_from(
         &self,
         scan: &RequestScan,
         url: &str,
         heads: &Heads<'_>,
-    ) -> Option<(&UrlRewrite, String)> {
+    ) -> Option<(&UrlRewrite, String, Option<TargetUrl>)> {
         for &idx in &scan.url_rewrites {
             let Some(rule) = self.url_rewrites.get(idx as usize) else {
                 continue;
@@ -414,10 +418,21 @@ impl Rules {
                 continue;
             }
             if rule.action.rejects() {
-                return Some((rule, String::new()));
+                return Some((rule, String::new(), None));
             }
-            let replaced = rule.pattern.replace(url, &rule.replacement, false)?;
-            return Some((rule, replaced));
+            let mut replaced = rule.pattern.replace(url, &rule.replacement, false)?;
+            let target = match rule.action {
+                UrlAction::Header => TargetUrl::parse_http(&replaced),
+                _ if rule.same_host => TargetUrl::of_redirect(url, &replaced),
+                _ => None,
+            };
+            if rule.same_host {
+                match &target {
+                    Some(to) if to.keeps_host_of(url) => replaced.clone_from(&to.raw),
+                    _ => continue,
+                }
+            }
+            return Some((rule, replaced, target));
         }
         None
     }

@@ -25,6 +25,8 @@ mod leave;
 mod limits;
 mod module_view;
 mod pattern;
+#[cfg(test)]
+mod permission_tests;
 #[cfg(feature = "script")]
 mod quickjs;
 mod regexes;

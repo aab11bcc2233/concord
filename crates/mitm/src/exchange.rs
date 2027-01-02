@@ -493,7 +493,7 @@ impl Session {
     ) -> ControlFlow<LocalAnswer, bool> {
         let rules = &self.core.config.rules;
         let mut moved = false;
-        if let Some((rule, replaced)) = rules.rewrite_url_from(scan, &target.url.raw, heads) {
+        if let Some((rule, replaced, to)) = rules.rewrite_url_from(scan, &target.url.raw, heads) {
             match rule.action {
                 UrlAction::Redirect302 | UrlAction::Redirect307 => {
                     target.cap.note(
@@ -524,7 +524,7 @@ impl Session {
                     };
                     return ControlFlow::Break((status, headers, LocalBody::Bytes(Bytes::new())));
                 }
-                UrlAction::Header => match TargetUrl::parse_http(&replaced) {
+                UrlAction::Header => match to {
                     Some(rewritten) => {
                         target.cap.note(
                             "url-rewrite",

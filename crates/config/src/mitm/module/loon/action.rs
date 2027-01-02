@@ -301,6 +301,7 @@ impl Action<'_> {
             head: self.matched.request.clone(),
             replacement: self.scope.text(parts, true)?,
             action,
+            same_host: false,
         })))
     }
 
@@ -326,6 +327,7 @@ impl Action<'_> {
                 head: self.matched.request.clone(),
                 replacement: String::new(),
                 action: quick,
+                same_host: false,
             })));
         }
         let (body, data, content_type) = match self.name {

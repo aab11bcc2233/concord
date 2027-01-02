@@ -54,6 +54,7 @@ impl Rules {
     ) -> Option<(&UrlRewrite, String)> {
         let scan = self.scan_request(url);
         self.rewrite_url_from(&scan, url, heads)
+            .map(|(rule, replaced, _)| (rule, replaced))
     }
 
     pub(crate) fn map_local(&self, url: &str, heads: &Heads<'_>) -> Option<&MapLocal> {

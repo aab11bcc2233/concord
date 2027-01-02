@@ -216,6 +216,7 @@ impl Rule {
             head,
             replacement,
             action,
+            same_host: false,
         }))
     }
 

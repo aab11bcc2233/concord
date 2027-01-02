@@ -160,6 +160,7 @@ fn url_rewrite(line: &str) -> Result<Option<Out>, Refusal> {
             replacement.to_string()
         },
         action,
+        same_host: false,
     }))))
 }
 

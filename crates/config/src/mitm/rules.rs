@@ -21,6 +21,9 @@ pub struct UrlRewriteDef {
     pub head: Option<String>,
     pub replacement: String,
     pub action: UrlAction,
+    /// Takes no effect where it gives another host, as for a module without
+    /// [`ModulePermissions::destination`](super::modules::ModulePermissions).
+    pub same_host: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +164,7 @@ pub fn parse_url_rewrite(line: &str) -> Result<UrlRewriteDef, LineError> {
         head,
         replacement,
         action,
+        same_host: false,
     })
 }
 

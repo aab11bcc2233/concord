@@ -104,6 +104,7 @@ pub(in crate::mitm::module) fn read_legacy(
             head: None,
             replacement: replacement.to_string(),
             action,
+            same_host: false,
         }))
     };
     let named = |text: &str| UrlAction::named(text).filter(|action| !action.rejects());
@@ -190,6 +191,7 @@ fn reject(action: &str, matched: &Match) -> Option<Out> {
         head: None,
         replacement: String::new(),
         action: kind,
+        same_host: false,
     })))
 }
 

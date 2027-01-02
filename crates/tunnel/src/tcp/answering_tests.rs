@@ -290,6 +290,31 @@ async fn close_all_prevents_a_ready_dial_from_answering_the_client() {
 }
 
 #[tokio::test]
+async fn a_flow_ended_while_it_dials_does_not_take_the_connection() {
+    for by_scope in [false, true] {
+        let scope = CancellationToken::new();
+        let mut flow = answering_through(Held::arc(None), table(), scope.clone());
+        timeout(WITHIN, flow.held.entered.notified()).await.unwrap();
+
+        // On this single-thread runtime both are ready before the dial is polled again.
+        if by_scope {
+            scope.cancel();
+        } else {
+            flow.tunnel.table().close_all();
+        }
+        flow.held.open.notify_one();
+
+        let mut rest = Vec::new();
+        timeout(WITHIN, flow.client.read_to_end(&mut rest))
+            .await
+            .expect("the ended client stayed open")
+            .unwrap();
+        let taken = lock(&flow.held.far).is_some();
+        assert!(!taken, "dialed on after its end, by scope: {by_scope}");
+    }
+}
+
+#[tokio::test]
 async fn a_flow_ended_in_the_poll_that_connects_it_is_not_answered() {
     let (closed, scope) = (table(), CancellationToken::new());
     let ends: [Box<dyn Fn() + Send + Sync>; 2] = [

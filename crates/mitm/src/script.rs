@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use concord_common::sync::lock;
 use concord_common::{BoxStream, ScriptNotification, Tasks};
+use concord_config::mitm::modules::ModulePermissions;
 use concord_config::mitm::{IssueKind, LineError, ScriptBodyMode, ScriptDef};
 use concord_tls::TrustStore;
 
@@ -86,6 +87,7 @@ pub struct ScriptInvocation {
     pub path: String,
     pub kind: ScriptKind,
     pub argument: Option<serde_json::Value>,
+    pub permissions: ModulePermissions,
     pub body_mode: ScriptBodyMode,
     pub full_header: bool,
     pub request: Option<ScriptRequest>,
@@ -133,6 +135,7 @@ impl ScriptInvocation {
             path: String::new(),
             kind: ScriptKind::Generic,
             argument: None,
+            permissions: ModulePermissions::default(),
             body_mode: ScriptBodyMode::Text,
             full_header: false,
             request: None,
@@ -313,6 +316,7 @@ pub struct Script {
     pub event: String,
     pub timeout: Duration,
     pub argument: Option<serde_json::Value>,
+    pub(crate) permissions: ModulePermissions,
     pub(crate) program: Arc<dyn ScriptProgram>,
     pub(crate) key: [u8; 32],
     /// The module whose line it is; none for the profile's own.
@@ -461,6 +465,7 @@ impl<'a> CheckedScript<'a> {
             event: def.event.clone(),
             timeout,
             argument: def.argument.clone(),
+            permissions: def.permissions,
             program,
             key,
             module: None,

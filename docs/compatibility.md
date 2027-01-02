@@ -1027,7 +1027,15 @@ as an outbound of that name, and a rule whose policy names none is left out, not
 rules go ahead of the profile's in module order, their rule sets become rule providers, their DNS and hosts entries
 edit the profile's, and their MITM lines follow the profile's; their `%INSERT%` hostnames come before the rest. A
 module that cannot be read or repeats a name takes no effect and the profile still loads. Routes and the proxy bypass
-list are the host's to apply. The remote files a module reads are fetched through the core, in the background after
+list are the host's to apply.
+A module's `permissions` turn off what it may do, whatever its format; all are on unless set to `false`, and a new text
+or other arguments do not change them. Without `network`, a request of its scripts sends nothing and answers with an
+error. Without `storage`, they read no stored value, and writing or removing one fails. Without `notification`, what
+they post is dropped. Without `destination`, its hosts entries, the DNS servers it names for a domain and its `dns`
+scripts are left out, a URL rewrite or redirect to another host is passed over, and a request script's URL counts only
+on the same host. The path, port, headers and body still change, and a response, one the module mocks or its script
+gives included, may still redirect the client elsewhere.
+The remote files a module reads are fetched through the core, in the background after
 an apply, and stored in `mitm/resources/` under names their content gives, with `mitm/module-resources.json`
 mapping each URL to its file; a line whose file is not stored yet takes effect once it is, and a failed fetch keeps
 the file an earlier one stored. So does a fetch whose content brings a compile error the profile in force does not

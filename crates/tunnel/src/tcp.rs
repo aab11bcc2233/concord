@@ -78,11 +78,10 @@ pub(crate) async fn handle(
             }
         }));
     }
-    let setting_up = until_cancelled(
-        &closing,
-        set_up(&inner, runtime, meta, stream, accepted, answer),
-    );
-    let Some(Some(Some(SetUp {
+    let setting_up = set_up(&inner, runtime, meta, stream, accepted, answer);
+    let setting_up = until_cancelled(&closing, setting_up);
+    let setting_up = until_cancelled(scope.as_ref().unwrap_or(&closing), setting_up);
+    let Some(SetUp {
         live,
         flow,
         stream,
@@ -91,7 +90,7 @@ pub(crate) async fn handle(
         greeting,
         ended,
         undecrypted,
-    }))) = until_cancelled(scope.as_ref().unwrap_or(&closing), setting_up).await
+    }) = setting_up.await.flatten().flatten()
     else {
         return;
     };

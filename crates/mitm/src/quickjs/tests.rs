@@ -23,6 +23,7 @@ use crate::script::{
 use crate::testing::{Reply, start_server};
 
 mod engine;
+mod permissions;
 
 pub(crate) struct Loopback(pub(crate) Option<SocketAddr>);
 

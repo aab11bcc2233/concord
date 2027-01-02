@@ -2592,6 +2592,12 @@ mitm:
   #    attachments: {scripts/example.js: example.js}
   #    # User-Agent for what it downloads, instead of `global-ua`.
   #    user-agent: Example/1.0
+  #    # What it may do. Everything, unless set to false here.
+  #    permissions:
+  #      network: true       # its scripts send requests of their own
+  #      destination: true   # it sends requests to another host than they were for
+  #      storage: true       # its scripts read and write stored data
+  #      notification: true  # its scripts post notifications
   #  - name: Written here
   #    text: |
   #      [URL Rewrite]

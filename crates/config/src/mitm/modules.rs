@@ -15,7 +15,9 @@ use super::module::{
     RuleSetSource, is_url, read_module,
 };
 use super::text::shown_start;
-use super::{BodyActionDef, MapLocalBody, MitmDef, MitmLine, MitmSection, Read, ScriptKind};
+use super::{
+    BodyActionDef, MapLocalBody, MitmDef, MitmLine, MitmSection, Read, ScriptKind, null_default,
+};
 use crate::hosts::HostsConfig;
 use crate::raw::RawConfig;
 use crate::rule::{EXTENDED_MATCHING, REQUIRES_RESOLVE, RuleLines};
@@ -75,6 +77,54 @@ pub struct Unreadable(pub String);
 /// By name, the text of each module the section names by `path`, as the engine read it.
 pub type ModuleTexts = BTreeMap<String, Result<String, Unreadable>>;
 
+/// What the user lets a module do, all of it unless the section says otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct ModulePermissions {
+    pub network: bool,
+    /// It sends a request to another host than the one it was for.
+    pub destination: bool,
+    pub storage: bool,
+    pub notification: bool,
+}
+
+impl Default for ModulePermissions {
+    fn default() -> ModulePermissions {
+        ModulePermissions {
+            network: true,
+            destination: true,
+            storage: true,
+            notification: true,
+        }
+    }
+}
+
+impl ModulePermissions {
+    fn is_full(&self) -> bool {
+        *self == ModulePermissions::default()
+    }
+
+    fn restrict(self, def: &mut ModuleDef) {
+        if !self.destination {
+            def.network.hosts.clear();
+            def.network.nameserver_policy.clear();
+            for rewrite in &mut def.lists.url_rewrite {
+                if let Ok(rewrite) = &mut rewrite.def {
+                    rewrite.same_host = true;
+                }
+            }
+            def.lists
+                .script
+                .retain(|line| !matches!(&line.def, Ok(script) if script.kind == ScriptKind::Dns));
+        }
+        for script in &mut def.lists.script {
+            if let Ok(script) = &mut script.def {
+                script.permissions = self;
+            }
+        }
+    }
+}
+
 /// A module the host has installed, as the section names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
@@ -97,6 +147,11 @@ pub struct ModuleSpec {
     /// Sent for its remote files in place of `global-ua`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "ModulePermissions::is_full"
+    )]
+    pub permissions: ModulePermissions,
     /// Off, it is read so that the files it reads are kept, and takes no effect.
     pub enabled: bool,
 }
@@ -110,6 +165,7 @@ impl Default for ModuleSpec {
             arguments: BTreeMap::new(),
             attachments: BTreeMap::new(),
             user_agent: None,
+            permissions: ModulePermissions::default(),
             enabled: true,
         }
     }
@@ -225,7 +281,10 @@ pub(crate) fn read(raw: &mut RawConfig, texts: &ModuleTexts, limit: ModuleLimit)
             let read = if names.insert(spec.name.clone()) {
                 source
                     .and_then(|text| match read_module(&text, &input) {
-                        Ok(def) => Ok((text, def)),
+                        Ok(mut def) => {
+                            spec.permissions.restrict(&mut def);
+                            Ok((text, def))
+                        }
                         Err(err) => Err(Unreadable(err.to_string())),
                     })
                     .map_err(|Unreadable(detail)| ModuleProblem::Unreadable { detail })

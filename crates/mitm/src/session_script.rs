@@ -412,6 +412,14 @@ fn apply_request_script_result(
     let mut changed = replacement.is_some() || head.is_some();
     if !result.url.is_empty() {
         match TargetUrl::parse_http(&result.url) {
+            Some(rewritten)
+                if !script.permissions.destination && !rewritten.keeps_host_of(&out.url.raw) =>
+            {
+                tracing::info!(
+                    "[MITM] {} may not send {address} to another host",
+                    script.label()
+                );
+            }
             Some(rewritten) => {
                 out.url = rewritten;
                 changed = true;

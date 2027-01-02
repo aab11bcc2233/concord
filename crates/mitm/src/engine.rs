@@ -444,6 +444,7 @@ impl Core {
         invocation.name.clone_from(&script.name);
         invocation.path.clone_from(&script.path);
         invocation.argument.clone_from(&script.argument);
+        invocation.permissions = script.permissions;
         invocation.body_mode = script.body_mode;
         invocation.full_header = script.full_header;
         invocation.max_body_size = self.config.limits.max_body_size;

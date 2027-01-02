@@ -4,6 +4,7 @@ use std::path::Path;
 use super::heads::{HeadConditionsDef, REQUEST_HEAD, RESPONSE_HEAD};
 use super::issue::LineError;
 use super::module::is_url;
+use super::modules::ModulePermissions;
 use super::pattern::check_pattern;
 use super::text::{key_value, quote, split_fields};
 
@@ -103,6 +104,7 @@ pub struct ScriptDef {
     /// Seconds as written, positive and finite; the caller caps them for the kind.
     pub timeout: Option<f64>,
     pub argument: Option<serde_json::Value>,
+    pub permissions: ModulePermissions,
 }
 
 impl ScriptDef {
@@ -122,6 +124,7 @@ impl ScriptDef {
             event: String::new(),
             timeout: None,
             argument: None,
+            permissions: ModulePermissions::default(),
         }
         .named()
     }

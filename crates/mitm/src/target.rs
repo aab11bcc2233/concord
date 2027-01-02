@@ -52,6 +52,18 @@ impl TargetUrl {
         })
     }
 
+    /// Where a client that asked for `url` goes for `location`, which may be relative.
+    pub fn of_redirect(url: &str, location: &str) -> Option<TargetUrl> {
+        let url = Url::parse(url).ok()?.join(location).ok()?;
+        TargetUrl::parse_http(url.as_str())
+    }
+
+    /// Whether it is on the host `url` names, the dot of a fully qualified name aside.
+    pub fn keeps_host_of(&self, url: &str) -> bool {
+        let name = self.host.trim_end_matches('.');
+        TargetUrl::parse_http(url).is_some_and(|from| from.host.trim_end_matches('.') == name)
+    }
+
     /// From the authority and path as a client sent them, kept byte for byte.
     pub fn from_request(https: bool, authority: &str, path_and_query: &str) -> Option<TargetUrl> {
         let scheme = if https { "https" } else { "http" };

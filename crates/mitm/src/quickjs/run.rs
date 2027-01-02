@@ -12,6 +12,7 @@ use concord_common::ScriptNotification;
 use concord_common::console::console_line;
 use concord_common::http_text::canonical_header;
 use concord_config::mitm::ScriptBodyMode;
+use concord_config::mitm::modules::ModulePermissions;
 use rand::Rng;
 
 use crate::body_pool::{BodyLease, BodyPool};
@@ -42,6 +43,7 @@ const MAX_TIMERS: usize = 64;
 const MAX_TIMER_DELAY: Duration = Duration::from_secs(24 * 3600);
 const NO_DONE: &str = "the script ended without calling $done";
 const CANCELLED: &str = "the script was cancelled";
+const NO_NETWORK: &str = "network access is turned off for the module";
 
 enum Msg {
     Http { id: u32, reply: CallbackArgs },
@@ -58,6 +60,15 @@ struct HttpJob {
 struct CallbackArgs {
     head: String,
     body: Option<Body>,
+}
+
+impl CallbackArgs {
+    fn failed(why: &str) -> CallbackArgs {
+        CallbackArgs {
+            head: json!({ "error": why }).to_string(),
+            body: None,
+        }
+    }
 }
 
 struct Cancel {
@@ -78,6 +89,7 @@ struct Setup {
     body: Option<Body>,
     store: Arc<Store>,
     name: String,
+    permissions: ModulePermissions,
     console: Option<ConsoleSink>,
     notify: Option<NotifySink>,
     memory_limit: u64,
@@ -345,6 +357,7 @@ pub(super) async fn execute(
         body: input_body(&invocation, &grant.bodies)?,
         store,
         name: invocation.name.clone(),
+        permissions: invocation.permissions,
         console: invocation.console.clone(),
         notify: invocation.notify.clone(),
         memory_limit: grant.memory,
@@ -379,6 +392,11 @@ pub(super) async fn execute(
                 return result.unwrap_or_else(|_| Err(ScriptError(CANCELLED.to_string())));
             }
             Some(job) = requests.recv() => {
+                if !invocation.permissions.network {
+                    let reply = CallbackArgs::failed(NO_NETWORK);
+                    let _ = wake.send(Msg::Http { id: job.id, reply });
+                    continue;
+                }
                 let (client, wake) = (client.clone(), wake.clone());
                 fetches.spawn(async move {
                     let reply = answer(&client, &job.json, job.body).await;
@@ -438,10 +456,9 @@ async fn answer(client: &Client, json: &str, body: Option<Bytes>) -> CallbackArg
             body: Some(body),
         })
     };
-    reply.await.unwrap_or_else(|message| CallbackArgs {
-        head: json!({ "error": message }).to_string(),
-        body: None,
-    })
+    reply
+        .await
+        .unwrap_or_else(|message| CallbackArgs::failed(&message))
 }
 
 struct State {
@@ -517,16 +534,21 @@ fn install(
     native.set("log", Func::from(line))?;
     let notify = setup.clone();
     let post = move |title: String, subtitle: String, body: String, url: String| {
-        emit_notification(&notify, title, subtitle, body, url);
+        if notify.permissions.notification {
+            emit_notification(&notify, title, subtitle, body, url);
+        }
     };
     native.set("notify", Func::from(post))?;
-    let store = setup.store.clone();
-    native.set("read", Func::from(move |key: String| store.read(&key)))?;
-    let store = setup.store.clone();
-    let write = move |key: String, value: String| store.write(&key, &value);
+    let store = setup.permissions.storage.then(|| setup.store.clone());
+    let from = store.clone();
+    let read = move |key: String| from.as_ref()?.read(&key);
+    native.set("read", Func::from(read))?;
+    let to = store.clone();
+    let write =
+        move |key: String, value: String| to.as_ref().is_some_and(|to| to.write(&key, &value));
     native.set("write", Func::from(write))?;
-    let store = setup.store.clone();
-    native.set("remove", Func::from(move |key: String| store.remove(&key)))?;
+    let remove = move |key: String| store.as_ref().is_some_and(|store| store.remove(&key));
+    native.set("remove", Func::from(remove))?;
     let limit = setup.max_body;
     let gunzip = move |data: Given| ungzip(&data.0, limit).map(Octets);
     native.set("ungzip", Func::from(gunzip))?;
