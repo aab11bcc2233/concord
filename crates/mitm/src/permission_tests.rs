@@ -108,16 +108,19 @@ async fn a_script_is_held_to_what_its_module_may_do() {
 
 #[test]
 fn a_host_is_kept_whatever_way_it_is_written() {
-    let keeps = |from: &str, to| TargetUrl::parse_http(to).unwrap().keeps_host_of(from);
+    let keeps = |from: &str, to| {
+        let from = TargetUrl::from_request(true, from, "/a").unwrap();
+        TargetUrl::parse_http(to).unwrap().keeps_host_of(&from)
+    };
     for (from, to) in [
-        ("https://Example.test/a", "http://example.test:8080/b"),
-        ("https://example.test/a", "https://example.test./b"),
-        ("https://example.test./a", "https:example.test/b"),
-        ("https://[0:0::1]/a", "https://[::1]/b"),
+        ("Example.test", "http://example.test:8080/b"),
+        ("example.test", "https://example.test./b"),
+        ("example.test.", "https:example.test/b"),
+        ("[0:0::1]", "https://[::1]/b"),
     ] {
         assert!(keeps(from, to), "{from} {to}");
     }
     for to in ["https:other.test/a", "https://a.example.test/a"] {
-        assert!(!keeps("https://example.test/a", to), "{to}");
+        assert!(!keeps("example.test", to), "{to}");
     }
 }

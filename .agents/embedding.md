@@ -79,7 +79,7 @@ IPv6. A host that offers such a tunnel gives the system an IPv6 address and rout
 IPv4. An app that does not connect its UDP socket is not told of the answer and waits for its own timeout.
 
 MITM and scripts run in the extension under the limits of the iOS host profile (`docs/usage.md`, MITM In An iOS Packet
-Tunnel), which also has module rules built on demand and compiled scripts kept in files
+Tunnel), which also has module rules let go and built again on demand, and compiled scripts kept in files
 (`ResourceProfile::reclaims_memory`). Build the library with
 `cargo build --release --target aarch64-apple-ios -p concord-ios`. It allocates with
 jemalloc, set to give freed pages back at once: those the system allocator keeps for reuse leave the extension's

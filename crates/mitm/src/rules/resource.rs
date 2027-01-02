@@ -175,16 +175,18 @@ impl AppliedFiles {
         AppliedFiles { dir, files }
     }
 
-    /// Every file but the scripts, which their own table holds compiled.
-    pub(super) fn of_rules(&self) -> PreparedResources {
+    /// Every file but the scripts, which their own table holds compiled, and whether none that
+    /// the apply read is missing or changed.
+    pub(super) fn of_rules(&self) -> (PreparedResources, bool) {
+        let mut whole = true;
         let rules = self.files.iter().filter(|(file, _)| file.param != SCRIPT);
         let read = rules.map(|(file, kept)| {
             let (found, managed) = (self.read(file, kept), false);
+            whole &= found.is_ok() || matches!(kept, AppliedFile::Found(_));
             (file.clone(), PreparedFile { found, managed })
         });
-        PreparedResources {
-            files: read.collect(),
-        }
+        let files = read.collect();
+        (PreparedResources { files }, whole)
     }
 
     pub(super) fn script(&self, path: &str) -> Result<Bytes, LineError> {

@@ -14,6 +14,7 @@ pub enum RuleNeed {
     Source,
     Inbound,
     Http,
+    Opening,
     Script,
 }
 

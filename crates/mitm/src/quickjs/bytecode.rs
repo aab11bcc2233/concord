@@ -2,9 +2,9 @@
 //! source again. Every run still gets its own runtime and context: only the compiled form is
 //! shared, never a value.
 
-use std::borrow::Cow;
 use std::sync::LazyLock;
 
+use bytes::Bytes;
 use rquickjs::{Ctx, Runtime, TypedArray, Value, qjs};
 
 /// What QuickJS threw while compiling or running, or why it could not start.
@@ -86,7 +86,7 @@ pub(super) fn compile_script(source: &str, memory_limit: usize) -> Result<Vec<u8
     unsafe_code,
     reason = "rquickjs 0.15 has no safe call for running script bytecode"
 )]
-pub(super) fn run(ctx: &Ctx<'_>, bytes: Cow<'_, [u8]>) -> Result<(), Thrown> {
+pub(super) fn run(ctx: &Ctx<'_>, bytes: Bytes) -> Result<(), Thrown> {
     let raw = ctx.as_raw().as_ptr();
     // SAFETY: `bytes` came from [compile] in this process, built against the same QuickJS, and
     // JS_ReadObject copies what it keeps of them. The function value is consumed by

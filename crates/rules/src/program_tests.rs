@@ -2331,6 +2331,7 @@ fn a_trial_takes_what_it_cannot_decide_not_to_match_and_says_what_it_lacked() {
     for (condition, answer) in [
         ("PROCESS-NAME,x", "F [Process]"),
         ("URL-REGEX,/ad", "F [Http]"),
+        ("PROTOCOL,HTTPS", "F [Opening]"),
         ("NOT,((PROCESS-NAME,x))", "F [Process]"),
         ("NOT,((OR,((PROCESS-NAME,x),(DOMAIN,b))))", "F [Process]"),
         ("NOT,((AND,((PROCESS-NAME,x),(DOMAIN,b))))", "A []"),

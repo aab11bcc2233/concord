@@ -9,15 +9,18 @@ pub enum Need {
     Source,
     Inbound,
     Http,
+    /// What the client sends first.
+    Opening,
     Script,
 }
 
 impl Need {
-    const ALL: [Need; 5] = [
+    const ALL: [Need; 6] = [
         Need::Process,
         Need::Source,
         Need::Inbound,
         Need::Http,
+        Need::Opening,
         Need::Script,
     ];
 }

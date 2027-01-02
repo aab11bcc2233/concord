@@ -297,7 +297,7 @@ impl<'a> Ev<'a> {
         if let Some(carried) = self.state.protocol {
             return Ok(carried.is(asked));
         }
-        if !asked.is_read() || self.lacks(Need::Http) {
+        if !asked.is_read() || self.lacks(Need::Opening) {
             return Ok(false);
         }
         if !self.state.protocol_looked_up {

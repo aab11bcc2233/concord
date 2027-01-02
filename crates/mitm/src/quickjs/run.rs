@@ -617,8 +617,8 @@ fn run_thread(mut setup: Setup) -> Result<ScriptResult, ScriptError> {
     let program = setup.program.clone();
     let prelude = super::bytecode::prelude(program.quantumult).map_err(|e| fail(e.into()))?;
     // Before the runtime, so that compiling again has the run's share of memory to itself.
-    let bytecode = program
-        .bytecode(setup.source.take(), setup.memory_limit as usize)
+    let (bytecode, _running) = program
+        .bytecode(setup.source.take().as_ref(), setup.memory_limit as usize)
         .map_err(|err| fail(err.to_string()))?;
 
     let runtime = Runtime::new().map_err(|err| fail(err.to_string()))?;

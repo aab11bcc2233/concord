@@ -201,6 +201,7 @@ fn rule_need(need: Need) -> RuleNeed {
         Need::Source => RuleNeed::Source,
         Need::Inbound => RuleNeed::Inbound,
         Need::Http => RuleNeed::Http,
+        Need::Opening => RuleNeed::Opening,
         Need::Script => RuleNeed::Script,
     }
 }

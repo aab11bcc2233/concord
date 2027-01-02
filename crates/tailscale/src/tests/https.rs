@@ -205,6 +205,21 @@ async fn turning_https_off_and_on_does_not_shorten_the_wait_after_a_refusal() {
 }
 
 #[tokio::test]
+async fn an_authority_out_of_service_is_left_alone_for_as_long_as_it_asks() {
+    const WAIT: Duration = Duration::from_secs(2 * 3600);
+    let bench = Bench::new().await;
+    bench.ca.close_for(WAIT);
+    let asked_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    bench.permit(Some(permit(NAME)));
+    let node = bench.start().await;
+    let refused = failed(&node).await;
+    assert_eq!(refused.0, MeshHttpsFault::Unreachable);
+    let earliest = i64::try_from((asked_at + WAIT).as_millis()).unwrap();
+    assert!(refused.1 >= earliest, "{refused:?}");
+    node.stop().await;
+}
+
+#[tokio::test]
 async fn a_renewal_changes_the_certificate_in_place_and_one_that_ended_goes() {
     let bench = Bench::new().await;
     bench.permit(Some(permit(NAME)));

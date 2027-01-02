@@ -517,6 +517,7 @@ impl Mitm {
                 state.applied = Some(applied);
                 self.shared.apply_limits(&config.limits);
                 let engine = Arc::new(MitmEngine::new(config, self.shared.clone(), trust, tasks));
+                engine.core.config.rules.watch_applied(&engine.core);
                 self.current.store(Some(engine.clone()));
                 if let Some(previous) = &previous {
                     previous.stop();

@@ -413,7 +413,7 @@ fn apply_request_script_result(
     if !result.url.is_empty() {
         match TargetUrl::parse_http(&result.url) {
             Some(rewritten)
-                if !script.permissions.destination && !rewritten.keeps_host_of(&out.url.raw) =>
+                if !script.permissions.destination && !rewritten.keeps_host_of(&out.url) =>
             {
                 tracing::info!(
                     "[MITM] {} may not send {address} to another host",

@@ -132,8 +132,12 @@ impl Activity {
         ActivityGuard(self.clone())
     }
 
+    pub(crate) fn is_idle(&self) -> bool {
+        self.inflight.load(Ordering::Acquire) == 0
+    }
+
     fn never_began(&self) -> bool {
-        self.inflight.load(Ordering::Acquire) == 0 && lock(&self.last).is_none()
+        self.is_idle() && lock(&self.last).is_none()
     }
 }
 
@@ -611,7 +615,7 @@ fn log_end(result: Result<(), hyper::Error>) {
 pub(crate) async fn idle_watch(activity: Arc<Activity>, idle: Duration) {
     let mut started = None;
     loop {
-        if activity.inflight.load(Ordering::Acquire) > 0 {
+        if !activity.is_idle() {
             activity.done.notified().await;
             continue;
         }

@@ -1,10 +1,12 @@
 //! Where an engine's rules live: in memory for as long as it runs or, where the host takes
 //! memory back, only while its connections use them.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
+use concord_common::Tasks;
 use concord_common::sync::lock;
 use concord_config::mitm::{LineError, MitmDef};
 use tokio::sync::watch;
@@ -15,16 +17,19 @@ use super::Rules;
 use super::resource::AppliedFiles;
 use crate::config::recompile_rules;
 use crate::engine::Core;
+use crate::limits::Pressure;
 use crate::regexes::Regexes;
 use crate::script::{Script, Scripts};
 use crate::session::{Activity, ActivityGuard, idle_watch};
 
-/// How long after the last connection that used the rules ended they stay in memory.
+/// How long rules that nothing uses stay in memory, from the apply that compiled them on.
 const RULES_IDLE: Duration = Duration::from_secs(60);
 /// The longest a request waits for the rules; it then goes on without them.
 const RULES_WAIT: Duration = Duration::from_secs(10);
 /// The longest a build waits for the highest memory pressure to ease.
 const PRESSURE_WAIT: Duration = Duration::from_secs(3);
+/// The longest rules built without a file that could not be read stay before they are built again.
+const PARTIAL_MOST: Duration = Duration::from_secs(15);
 
 pub(crate) enum RuleStore {
     Resident(Arc<Rules>),
@@ -32,17 +37,25 @@ pub(crate) enum RuleStore {
 }
 
 impl RuleStore {
-    pub(crate) fn on_demand(recipe: Recipe, acts: bool) -> RuleStore {
-        let stage = if acts {
-            Stage::Absent
-        } else {
-            Stage::Ready(Arc::default())
-        };
+    pub(crate) fn on_demand(recipe: Recipe, applied: Rules) -> RuleStore {
         RuleStore::OnDemand(Arc::new(Demand {
             recipe: Arc::new(recipe),
-            stage: Mutex::new(stage),
+            stage: Mutex::new(Stage::Ready(Arc::new(applied))),
             in_use: Arc::default(),
         }))
+    }
+
+    pub(crate) fn watch_applied(&self, core: &Arc<Core>) {
+        if let RuleStore::OnDemand(demand) = self
+            && core.config.plain_http
+        {
+            let keeper = Keeper {
+                core: core.clone(),
+                demand: demand.clone(),
+                done: None,
+            };
+            core.tasks.spawn(keeper.keep());
+        }
     }
 
     pub(crate) fn access(&self) -> RuleAccess {
@@ -55,12 +68,15 @@ impl RuleStore {
         }
     }
 
-    pub(crate) fn source_of(&self, script: &Script) -> Option<ScriptSource> {
+    pub(crate) fn source_of(&self, script: &Script, core: &Core) -> Option<ScriptSource> {
         match self {
             RuleStore::Resident(_) => None,
             RuleStore::OnDemand(demand) => Some(ScriptSource {
                 recipe: demand.recipe.clone(),
                 path: script.path.clone(),
+                tasks: core.tasks.clone(),
+                replaced: core.replaced.clone(),
+                pressure: core.shared.pressure.clone(),
             }),
         }
     }
@@ -78,19 +94,20 @@ pub(crate) enum RuleAccess {
 }
 
 impl RuleAccess {
-    pub(crate) async fn borrow(&self, core: &Arc<Core>) -> Result<Arc<Rules>, Replaced> {
+    pub(crate) async fn borrow(&self, core: &Arc<Core>) -> Result<Cow<'_, Arc<Rules>>, Replaced> {
         let (demand, registered) = match self {
-            RuleAccess::Resident(rules) => return Ok(rules.clone()),
+            RuleAccess::Resident(rules) => return Ok(Cow::Borrowed(rules)),
             RuleAccess::OnDemand { demand, registered } => (demand, registered),
         };
         registered.get_or_init(|| demand.in_use.begin());
         if core.replaced.is_cancelled() {
             return Err(Replaced);
         }
-        match demand.join(core) {
-            Joined::Ready(rules) => Ok(rules),
-            Joined::Building(round) => Box::pin(built(round, &core.replaced)).await,
-        }
+        let rules = match demand.join(core) {
+            Joined::Ready(rules) => rules,
+            Joined::Building(round) => Box::pin(built(round, &core.replaced)).await?,
+        };
+        Ok(Cow::Owned(rules))
     }
 }
 
@@ -135,6 +152,19 @@ impl Demand {
         core.tasks.spawn(keeper.keep());
         Joined::Building(round)
     }
+
+    /// Memory running short ends it only while nothing uses them: a build soon after takes more.
+    async fn unused(&self, pressure: &Pressure) {
+        let idle = idle_watch(self.in_use.clone(), RULES_IDLE);
+        tokio::pin!(idle);
+        tokio::select! {
+            () = &mut idle => return,
+            () = pressure.short() => {}
+        }
+        if !self.in_use.is_idle() {
+            idle.await;
+        }
+    }
 }
 
 async fn built(mut round: Round, replaced: &CancellationToken) -> Result<Arc<Rules>, Replaced> {
@@ -162,18 +192,25 @@ struct Keeper {
 
 impl Keeper {
     async fn keep(mut self) {
-        let core = self.core.clone();
+        let (core, demand) = (self.core.clone(), self.demand.clone());
         let kept = async {
             let shared = &core.shared;
-            shared.pressure.eased(PRESSURE_WAIT).await;
-            let recipe = self.demand.recipe.clone();
-            let regexes = shared.regexes.section(&shared.pressure);
-            let build = move || Arc::new(recipe.build(&regexes));
-            match core.tasks.spawn_blocking(build).await {
-                Ok(rules) => self.publish(rules),
-                Err(err) => return tracing::warn!("[MITM] the rules were not built: {err}"),
+            let mut whole = true;
+            if self.done.is_some() {
+                shared.pressure.eased(PRESSURE_WAIT).await;
+                let recipe = demand.recipe.clone();
+                let regexes = shared.regexes.section(&shared.pressure);
+                let build = move || recipe.build(&regexes);
+                match core.tasks.spawn_blocking(build).await {
+                    Ok((rules, read_all)) => {
+                        self.publish(Arc::new(rules));
+                        whole = read_all;
+                    }
+                    Err(err) => return tracing::warn!("[MITM] the rules were not built: {err}"),
+                }
             }
-            idle_watch(self.demand.in_use.clone(), RULES_IDLE).await;
+            let most = if whole { Duration::MAX } else { PARTIAL_MOST };
+            let _ = timeout(most, demand.unused(&shared.pressure)).await;
         };
         core.replaced.run_until_cancelled(kept).await;
     }
@@ -203,8 +240,8 @@ pub(crate) struct Recipe {
 }
 
 impl Recipe {
-    fn build(&self, regexes: &Arc<Regexes>) -> Rules {
-        let files = self.files.of_rules();
+    fn build(&self, regexes: &Arc<Regexes>) -> (Rules, bool) {
+        let (files, whole) = self.files.of_rules();
         let rules = recompile_rules(
             &self.def,
             &files,
@@ -213,13 +250,20 @@ impl Recipe {
             &self.script_lines,
         );
         rules.index();
-        rules
+        (rules, whole)
     }
 }
 
+#[cfg_attr(
+    not(feature = "script"),
+    allow(dead_code, reason = "only the interpreter keeps a compiled script")
+)]
 pub(crate) struct ScriptSource {
     recipe: Arc<Recipe>,
     path: String,
+    pub(crate) tasks: Tasks,
+    pub(crate) replaced: CancellationToken,
+    pub(crate) pressure: Arc<Pressure>,
 }
 
 impl ScriptSource {

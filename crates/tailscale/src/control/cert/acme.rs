@@ -112,12 +112,13 @@ impl Http {
             }
             other => other.to_string(),
         };
-        if !self.is_limited(err) {
-            return Failure::unreachable(why);
-        }
+        let fault = match self.is_limited(err) {
+            true => MeshHttpsFault::RateLimited,
+            false => MeshHttpsFault::Unreachable,
+        };
         Failure {
             wait: lock(&self.last).wait.unwrap_or_default(),
-            ..Failure::new(MeshHttpsFault::RateLimited, why)
+            ..Failure::new(fault, why)
         }
     }
 }

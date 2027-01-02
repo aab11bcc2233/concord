@@ -249,7 +249,7 @@ pub const PRESSURE_RELAY: u8 = 2;
 #[derive(Default)]
 pub struct Pressure {
     level: AtomicU8,
-    eased: Notify,
+    changed: Notify,
 }
 
 impl Pressure {
@@ -261,8 +261,8 @@ impl Pressure {
         } else if after == PRESSURE_NONE && before != PRESSURE_NONE {
             tracing::info!("[MITM] memory pressure eased");
         }
-        if after < before {
-            self.eased.notify_waiters();
+        if after != before {
+            self.changed.notify_waiters();
         }
         after >= PRESSURE_RELAY && before < PRESSURE_RELAY
     }
@@ -272,17 +272,22 @@ impl Pressure {
     }
 
     pub(crate) async fn eased(&self, most: Duration) {
-        let below = async {
-            loop {
-                // Made before the level is read, so that a fall in between still wakes it.
-                let fell = self.eased.notified();
-                if self.level() < PRESSURE_RELAY {
-                    return;
-                }
-                fell.await;
+        let _ = timeout(most, self.reaches(|level| level < PRESSURE_RELAY)).await;
+    }
+
+    pub(crate) async fn short(&self) {
+        self.reaches(|level| level > PRESSURE_NONE).await;
+    }
+
+    async fn reaches(&self, wanted: impl Fn(u8) -> bool) {
+        loop {
+            // Made before the level is read, so that a change in between still wakes it.
+            let changed = self.changed.notified();
+            if wanted(self.level()) {
+                return;
             }
-        };
-        let _ = timeout(most, below).await;
+            changed.await;
+        }
     }
 }
 

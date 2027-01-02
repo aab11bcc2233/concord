@@ -17,7 +17,7 @@ use crate::regexes::Regexes;
 use crate::script::{Matching, Script, ScriptKind};
 use crate::shortage::Shortage;
 use crate::target::TargetUrl;
-use crate::view::{HeaderAction, LineView};
+use crate::view::HeaderAction;
 
 pub(crate) use concord_config::mitm::UrlAction;
 
@@ -375,7 +375,7 @@ pub(crate) fn compile_map_local(
     prepared: &PreparedResources,
     files: &mut UsedFiles,
     regexes: &Arc<Regexes>,
-) -> Result<(MapLocal, LineView), LineError> {
+) -> Result<MapLocal, LineError> {
     let body = match &def.body {
         MapLocalBody::Text => LocalBody::Bytes(Bytes::copy_from_slice(def.data.as_bytes())),
         MapLocalBody::TinyGif => LocalBody::Bytes(tiny_gif().into()),
@@ -390,20 +390,14 @@ pub(crate) fn compile_map_local(
     if !header.contains_key(CONTENT_TYPE) {
         header.insert(CONTENT_TYPE, HeaderValue::from_static(def.content_type));
     }
-    let rule = MapLocal {
+    Ok(MapLocal {
         pattern: Pattern::new(&def.pattern, regexes)?,
         conditions: HeadConditions::compile(&def.conditions, regexes)?,
         status: def.status,
         header,
         body,
         module: None,
-    };
-    let data = match def.body {
-        MapLocalBody::TinyGif => "",
-        _ => &def.data,
-    };
-    let view = views::map_local_view(&rule, def.body.data_type(), data, def.request, &def.header);
-    Ok((rule, view))
+    })
 }
 
 fn first_local<'r>(
@@ -430,9 +424,10 @@ impl Rules {
     pub(crate) fn rewrite_url_from(
         &self,
         scan: &RequestScan,
-        url: &str,
+        from: &TargetUrl,
         heads: &Heads<'_>,
     ) -> Option<(&UrlRewrite, String, Option<TargetUrl>)> {
+        let url = from.raw.as_str();
         for &idx in &scan.url_rewrites {
             let Some(rule) = self.url_rewrites.get(idx as usize) else {
                 continue;
@@ -451,7 +446,7 @@ impl Rules {
             };
             if rule.same_host {
                 match &target {
-                    Some(to) if to.keeps_host_of(url) => replaced.clone_from(&to.raw),
+                    Some(to) if to.keeps_host_of(from) => replaced.clone_from(&to.raw),
                     _ => continue,
                 }
             }
@@ -582,6 +577,7 @@ mod tests {
     use super::resource::{ResourceSeen, local_file, read_resource_seen};
     use super::testkit::*;
     use super::*;
+    use crate::view::LineView;
 
     fn rewrite(line: &str) -> (UrlAction, String) {
         let rule = parse_url_rewrite(line).unwrap_or_else(|err| panic!("{line}: {err}"));
@@ -1144,7 +1140,6 @@ mod tests {
         let [one, two] = [(); 2].map(|()| {
             match compile_map_local(&local, &prepared, &mut files, &Arc::default())
                 .unwrap()
-                .0
                 .body
             {
                 LocalBody::Bytes(bytes) => bytes,

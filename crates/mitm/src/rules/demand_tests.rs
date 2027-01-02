@@ -7,7 +7,7 @@ use serde_json::json;
 use tokio::time::{advance, pause, resume};
 
 use super::*;
-use crate::limits::{PRESSURE_NONE, PRESSURE_RELAY};
+use crate::limits::{PRESSURE_NO_SCRIPTS, PRESSURE_NONE, PRESSURE_RELAY};
 use crate::rules::{PreparedResources, ResourceDir};
 use crate::script::testkit::{FakeRuntime, sync_program};
 use crate::script::{ScriptProgram, ScriptResult};
@@ -75,21 +75,50 @@ async fn settle() {
     }
 }
 
+/// Lets the rules the apply compiled go, as memory running short does.
+async fn let_go(rig: &Rig) {
+    let (core, _) = on_demand(rig);
+    settle().await;
+    rig.mitm.set_pressure(PRESSURE_NO_SCRIPTS);
+    assert!(
+        eventually(|| core.config.rules.held().is_none()).await,
+        "rules nothing uses stay while memory is short"
+    );
+    rig.mitm.set_pressure(PRESSURE_NONE);
+}
+
 #[tokio::test]
-async fn the_first_request_builds_the_rules_and_not_the_apply_or_a_handshake() {
+async fn the_first_request_takes_the_rules_the_apply_compiled() {
     for decrypted in [true, false] {
         let (_server, rig) = reclaiming(Vec::new()).await;
         let section = decrypting(json!({"url-rewrite": [AD]}));
         assert!(rig.config(section).await.is_empty());
         let (core, _) = on_demand(&rig);
+        let applied = core.config.rules.held().unwrap();
         let mut client = match decrypted {
             true => rig.client().await,
             false => Client::plain(&rig, "example.test", 80).await,
         };
-        assert!(core.config.rules.held().is_none(), "{decrypted}");
         assert_eq!(client.get("/ad").await.text(), "", "{decrypted}");
-        assert!(core.config.rules.held().is_some(), "{decrypted}");
+        let used = core.config.rules.held().unwrap();
+        assert!(Arc::ptr_eq(&applied, &used), "{decrypted}: compiled again");
     }
+}
+
+#[tokio::test]
+async fn rules_no_request_takes_go_a_minute_after_the_apply() {
+    let (_server, rig) = reclaiming(Vec::new()).await;
+    let section = decrypting(json!({"url-rewrite": [AD]}));
+    assert!(rig.config(section).await.is_empty());
+    let (core, _) = on_demand(&rig);
+    let held = || core.config.rules.held().is_some();
+    settle().await;
+    pause();
+    advance(RULES_IDLE - Duration::from_secs(1)).await;
+    settle().await;
+    assert!(held(), "a minute has not passed");
+    advance(Duration::from_secs(1)).await;
+    assert!(eventually(|| !held()).await, "nothing uses them");
 }
 
 #[tokio::test]
@@ -98,6 +127,7 @@ async fn requests_that_come_while_the_rules_are_built_share_the_build() {
     let section = decrypting(json!({"url-rewrite": [AD]}));
     assert!(rig.config(section).await.is_empty());
     let (core, demand) = on_demand(&rig);
+    let_go(&rig).await;
     let (mut one, mut other) = (rig.client().await, rig.client().await);
     // Holds the build back, for less than `PRESSURE_WAIT`.
     rig.mitm.set_pressure(PRESSURE_RELAY);
@@ -179,10 +209,11 @@ async fn a_build_that_panics_lets_its_requests_go_and_the_next_one_starts_anothe
         scripts: sound.recipe.scripts.clone(),
         script_lines: vec![usize::MAX],
     };
-    let store = RuleStore::on_demand(recipe, true);
+    let store = RuleStore::on_demand(recipe, Rules::default());
     let RuleStore::OnDemand(broken) = &store else {
         unreachable!("made on demand");
     };
+    *lock(&broken.stage) = Stage::Absent;
     for _ in 0..2 {
         let access = store.access();
         let rules = timeout(Duration::from_secs(5), access.borrow(&core))
@@ -209,6 +240,7 @@ async fn a_request_waiting_for_rules_ends_when_another_section_takes_over() {
         let section = |rule: &str| decrypting(json!({"h2": true, "url-rewrite": [rule]}));
         assert!(rig.config(section(AD)).await.is_empty());
         let (core, demand) = on_demand(&rig);
+        let_go(&rig).await;
         let mut client = Client::tls(&rig, "example.test", 443, &[alpn])
             .await
             .unwrap();
@@ -245,12 +277,40 @@ async fn a_rebuild_leaves_out_a_file_that_is_not_what_was_applied() {
     assert_eq!(errors.len(), 1, "only late.txt is missing: {errors:?}");
     std::fs::write(file("changed.txt"), "unknown").unwrap();
     std::fs::write(file("late.txt"), "unknown").unwrap();
+    let_go(&rig).await;
     let mut client = rig.client().await;
     assert_eq!(client.get("/kept").await.text(), "applied");
     for path in ["/changed", "/late"] {
         let echoed = format!("example.test|{path}||");
         assert_eq!(client.get(path).await.text(), echoed);
     }
+}
+
+#[tokio::test]
+async fn a_rule_is_back_on_the_same_connection_15_s_after_its_file_could_not_be_read() {
+    let (_server, rig) = reclaiming(Vec::new()).await;
+    let file = rig.resources().join("page.txt");
+    std::fs::write(&file, "applied").unwrap();
+    let line = r#"^https://example\.test/page data-type=file data="page.txt""#;
+    let errors = rig.config(decrypting(json!({"map-local": [line]}))).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    let (core, _) = on_demand(&rig);
+    let held = || core.config.rules.held().is_some();
+    std::fs::remove_file(&file).unwrap();
+    let_go(&rig).await;
+    let mut client = rig.client().await;
+    let echoed = "example.test|/page||";
+    assert_eq!(client.get("/page").await.text(), echoed);
+    std::fs::write(&file, "applied").unwrap();
+
+    pause();
+    advance(PARTIAL_MOST - Duration::from_secs(1)).await;
+    settle().await;
+    assert!(held(), "built again for each request");
+    advance(Duration::from_secs(1)).await;
+    assert!(eventually(|| !held()).await, "the rule stays away");
+    resume();
+    assert_eq!(client.get("/page").await.text(), "applied");
 }
 
 #[tokio::test]
@@ -271,6 +331,7 @@ async fn a_rebuild_gives_each_script_the_pattern_of_its_own_line() {
         1,
         "only broken.js does not compile: {errors:?}"
     );
+    let_go(&rig).await;
     let mut client = rig.client().await;
     assert_eq!(client.get("/a").await.text(), "example.test|/a|a|");
     assert_eq!(client.get("/b").await.text(), "example.test|/b|b|");
@@ -299,6 +360,7 @@ async fn scripts_that_act_on_no_request_run_without_the_rules() {
     ]}));
     let errors = rig.config(section).await;
     assert!(errors.is_empty(), "{errors:?}");
+    let_go(&rig).await;
     for name in ["g", "c"] {
         assert_eq!(rig.mitm.run_script(name).await.unwrap().error, "");
     }

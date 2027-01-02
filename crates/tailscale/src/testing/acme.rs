@@ -67,7 +67,7 @@ struct Inner {
     accounts: usize,
     requests: usize,
     orders: Vec<Order>,
-    limited: Option<Duration>,
+    refusal: Option<(StatusCode, Duration)>,
     days: i64,
 }
 
@@ -198,12 +198,16 @@ impl State {
 impl Inner {
     fn place(&mut self, asked: &Value) -> Answer {
         self.requests += 1;
-        if let Some(wait) = self.limited {
+        if let Some((status, wait)) = self.refusal {
+            let kind = match status {
+                StatusCode::TOO_MANY_REQUESTS => "rateLimited",
+                _ => "serverInternal",
+            };
             let problem = json!({
-                "type": "urn:ietf:params:acme:error:rateLimited",
-                "status": 429,
+                "type": format!("urn:ietf:params:acme:error:{kind}"),
+                "status": status.as_u16(),
             });
-            let mut answer = answer(StatusCode::TOO_MANY_REQUESTS, problem.to_string());
+            let mut answer = answer(status, problem.to_string());
             let wait = HeaderValue::from(wait.as_secs());
             answer.headers_mut().insert(header::RETRY_AFTER, wait);
             return answer;
@@ -266,7 +270,7 @@ impl FakeCa {
                 accounts: 0,
                 requests: 0,
                 orders: Vec::new(),
-                limited: None,
+                refusal: None,
                 days: 90,
             }),
         });
@@ -315,7 +319,13 @@ impl FakeCa {
 
     /// Turns orders down from now on, asking for `wait` before the next.
     pub fn limit(&self, wait: Option<Duration>) {
-        lock(&self.state.inner).limited = wait;
+        let refusal = wait.map(|wait| (StatusCode::TOO_MANY_REQUESTS, wait));
+        lock(&self.state.inner).refusal = refusal;
+    }
+
+    /// Answers orders from now on that it is out of service for `wait`.
+    pub fn close_for(&self, wait: Duration) {
+        lock(&self.state.inner).refusal = Some((StatusCode::SERVICE_UNAVAILABLE, wait));
     }
 
     /// How many days from now the next certificates end.

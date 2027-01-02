@@ -494,7 +494,7 @@ impl Session {
         scan: &mut RequestScan,
     ) -> ControlFlow<LocalAnswer, bool> {
         let mut moved = false;
-        if let Some((rule, replaced, to)) = rules.rewrite_url_from(scan, &target.url.raw, heads) {
+        if let Some((rule, replaced, to)) = rules.rewrite_url_from(scan, &target.url, heads) {
             match rule.action {
                 UrlAction::Redirect302 | UrlAction::Redirect307 => {
                     target.cap.note(

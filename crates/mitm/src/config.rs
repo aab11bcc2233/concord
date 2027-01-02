@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 pub use concord_config::mitm::MitmSection as RawConfig;
 use concord_config::mitm::text::quote;
-use concord_config::mitm::{HostEntryDef, Items, LineError, MitmDef, MitmLine, Read, ScriptDef};
+use concord_config::mitm::{
+    HostEntryDef, Items, LineError, MapLocalDef, MitmDef, MitmLine, Read, ScriptDef,
+};
 use concord_proto::types::MitmIssueKind;
 pub use concord_proto::types::{
     MitmIssue as Issue, MitmLineEntry as LineEntry, MitmValidateResult as Validation,
@@ -166,12 +168,12 @@ fn items<T>(read: &Items<T>, view: Option<LineView>) -> LineRead {
 fn compiled<D, R>(
     read: &Read<D>,
     compile: impl FnOnce(&D) -> Result<R, LineError>,
-    add: impl FnOnce(R) -> LineView,
+    add: impl FnOnce(R) -> Option<LineView>,
 ) -> LineRead {
     let (view, error, unread) = match read.as_ref().map(compile) {
         Err(err) => (None, Some(err.clone()), true),
         Ok(Err(err)) => (None, Some(err), false),
-        Ok(Ok(rule)) => (Some(add(rule)), None, false),
+        Ok(Ok(rule)) => (add(rule), None, false),
     };
     LineRead {
         view,
@@ -270,7 +272,7 @@ impl Config {
                 .iter()
                 .flat_map(|line| &line.read.items),
         );
-        let (mut rules, mut files) = compile_rules(def, prepared, &env.regexes, visit);
+        let (mut rules, mut files) = compile_rules(def, prepared, &env.regexes, true, visit);
         let (http, script_lines, script_files) = self.add_scripts(
             &def.script,
             env,
@@ -361,22 +363,28 @@ impl Config {
     }
 }
 
-/// The rules of `def` but for its scripts.
+/// The rules of `def` but for its scripts. `visit` is given a view of each only with `views`.
 fn compile_rules(
     def: &MitmDef,
     prepared: &PreparedResources,
     regexes: &Arc<Regexes>,
+    views: bool,
     visit: &mut Visit<'_>,
 ) -> (Rules, Vec<FileRecord>) {
     let mut rules = Rules::default();
     let mut files = UsedFiles::default();
+    let map_local = |def: &MapLocalDef, files: &mut UsedFiles| {
+        let rule = compile_map_local(def, prepared, files, regexes)?;
+        let view = views.then(|| rule.view(def));
+        Ok((rule, view))
+    };
     each("url-rewrite", &def.url_rewrite, visit, |read, module| {
         compiled(
             read,
             |def| compile_url_rewrite(def, regexes),
             |mut rule| {
                 rule.module = module.cloned();
-                let view = rule.view();
+                let view = views.then(|| rule.view());
                 rules.url_rewrites.push(rule);
                 view
             },
@@ -392,7 +400,7 @@ fn compile_rules(
                 |def| compile_header_rewrite(def, regexes),
                 |mut rule| {
                     rule.module = module.cloned();
-                    let view = rule.view();
+                    let view = views.then(|| rule.view());
                     rules.header_rewrites.push(rule);
                     view
                 },
@@ -405,7 +413,7 @@ fn compile_rules(
             |def| compile_body_rewrite(def, prepared, &mut files, regexes),
             |mut rule| {
                 rule.module = module.cloned();
-                let view = rule.view();
+                let view = views.then(|| rule.view());
                 rules.body_rewrites.push(Arc::new(rule));
                 view
             },
@@ -414,7 +422,7 @@ fn compile_rules(
     each("map-local", &def.map_local, visit, |read, module| {
         compiled(
             read,
-            |def| compile_map_local(def, prepared, &mut files, regexes),
+            |def| map_local(def, &mut files),
             |(mut rule, view)| {
                 rule.module = module.cloned();
                 rules.map_locals.push(rule);
@@ -429,7 +437,7 @@ fn compile_rules(
         |read, module| {
             compiled(
                 read,
-                |def| compile_map_local(def, prepared, &mut files, regexes),
+                |def| map_local(def, &mut files),
                 |(mut rule, view)| {
                     rule.module = module.cloned();
                     rules.request_mocks.push(rule);
@@ -450,7 +458,7 @@ pub(crate) fn recompile_rules(
     scripts: &Scripts,
     script_lines: &[usize],
 ) -> Rules {
-    let (mut rules, _) = compile_rules(def, prepared, regexes, &mut |_, _, _, _, _| {});
+    let (mut rules, _) = compile_rules(def, prepared, regexes, false, &mut |_, _, _, _, _| {});
     for (script, &at) in scripts.all().iter().zip(script_lines) {
         if let Read::Ok(line) = &def.script[at].read
             && let Ok(matching) = Matching::new(line, regexes)
@@ -572,6 +580,7 @@ impl PreparedCandidate {
         config.hosts.index();
         config.skip_verify_hosts.index();
         config.plain_http = rules.acts_on_requests();
+        rules.index();
         config.rules = if env.reclaims_memory {
             let recipe = Recipe {
                 def: def.clone(),
@@ -579,9 +588,8 @@ impl PreparedCandidate {
                 scripts: config.scripts.clone(),
                 script_lines,
             };
-            RuleStore::on_demand(recipe, config.plain_http)
+            RuleStore::on_demand(recipe, rules)
         } else {
-            rules.index();
             RuleStore::Resident(Arc::new(rules))
         };
         let applied = Applied {
