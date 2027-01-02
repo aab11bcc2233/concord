@@ -373,9 +373,9 @@ rematch node, including through a group; unknown sub-rule names use the main rul
 
 `URL-REGEX` and `USER-AGENT`, which mihomo does not have, match an HTTP request as Surge's do: the first finds its
 regex, read as MITM patterns are, anywhere in the full URL, and the second matches the User-Agent header against a
-case-sensitive `*` and `?` pattern. Either payload may be double-quoted to hold commas. Until a request is read
-they are undecided: they do not match, a `NOT` around one does not turn that into a match, and matching goes on
-to the rules after them.
+case-sensitive `*` and `?` pattern. Either payload may be double-quoted to hold commas, and inside a logical rule too
+keeps the spaces around them. Until a request is read they are undecided: they do not match, a `NOT` around one does not
+turn that into a match, and matching goes on to the rules after them.
 
 `PROTOCOL`, Surge's and Loon's, which mihomo does not have either, matches what a flow carries, told by its first
 bytes and never by its port. Values are read in any case, alone or inside a logical rule:
@@ -1032,6 +1032,8 @@ DOMAIN-WILDCARD rule, here and in a profile's own rules, it matches the name the
 from it, and the Host header of a request the MITM engine routes one by one, any of them; the SNI of a flow dialed by
 name is known only with sniffing on, which Surge does always. On a URL-REGEX, RULE-SET or DOMAIN-SET rule it is not applied. A `map-local` line's `data-type=json`, which Loon writes and Surge's manual does not list, reads as text
 sent as `application/json`.
+A `URL-REGEX` or `USER-AGENT` payload that holds commas comes back in double quotes, alone or inside a logical rule, as
+a profile writes it.
 A Loon plugin's `[Rewrite]` and `[Script]` lines read in both of Loon's syntaxes. In the `if … then` form the
 `[Argument]` values come in with their types: a test on arguments alone is decided as the module is read, a line
 whose test fails is left out as `disabled`, and a header test's `^` and `$` stand for the start and end of that
@@ -1078,10 +1080,10 @@ A text is read as a Stash override when one of the top-level keys only an overri
 line; one that is not YAML comes back with the line it breaks at.
 `direct-dns-server`, `proxy-dns-server` and `fallback-dns-server` in `[General]`, which Surge's manual does not list,
 edit the profile's `dns.direct-nameserver`, `dns.proxy-server-nameserver` and `dns.fallback` as `dns-server` edits
-`dns.nameserver`, with the same marks. The fallback servers stay out of the main list. With `fallback-filter` at its
-defaults their answer is used only when the main servers fail or give no address, but they are sent every address
-lookup the main servers are, at the same time, unless the profile sets `fallback-lazy-query`. A `fallback-filter` the
-profile sets applies to them too.
+`dns.nameserver`, with the same marks and losing only the servers that do not read. The fallback servers stay out of
+the main list. With `fallback-filter` at its defaults their answer is used only when the main servers fail or give no
+address, but they are sent every address lookup the main servers are, at the same time, unless the profile sets
+`fallback-lazy-query`. A `fallback-filter` the profile sets applies to them too.
 In every format, a rewrite of `Content-Length` or `Transfer-Encoding` and a mock with a status under 200 are left out.
 So is a setting that lists no DNS server, skipped proxy, excluded route or real-IP name, which changes nothing in the
 profile; only a Stash `fake-ip-filter: []` marked `#!replace` empties the profile's.

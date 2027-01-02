@@ -228,18 +228,25 @@ impl NetworkEdits {
         }
         let mut left_out = LeftOut::new();
         match key {
-            "dns-server" | "encrypted-dns-server" | "doh-server" | "doh3-server" | "doq-server" => {
+            "dns-server"
+            | "encrypted-dns-server"
+            | "doh-server"
+            | "doh3-server"
+            | "doq-server"
+            | "direct-dns-server"
+            | "proxy-dns-server"
+            | "fallback-dns-server" => {
                 let servers;
                 (servers, left_out) = usable(&items, dns_server)?;
                 let list = match key {
                     "dns-server" => Key::PlainDns,
+                    "direct-dns-server" => Key::DirectDns,
+                    "proxy-dns-server" => Key::ProxyDns,
+                    "fallback-dns-server" => Key::FallbackDns,
                     _ => Key::EncryptedDns,
                 };
                 self.edit(list, mark, servers)?
             }
-            "direct-dns-server" => self.edit(Key::DirectDns, mark, read(dns_server)?)?,
-            "proxy-dns-server" => self.edit(Key::ProxyDns, mark, read(dns_server)?)?,
-            "fallback-dns-server" => self.edit(Key::FallbackDns, mark, read(dns_server)?)?,
             "skip-proxy" => self.edit(Key::Bypass, mark, plain(&items))?,
             "tun-excluded-routes" | "bypass-tun" => {
                 self.edit(Key::RouteExclude, mark, read(route)?)?

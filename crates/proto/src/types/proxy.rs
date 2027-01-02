@@ -264,6 +264,10 @@ dto! {
     pub struct GeoUpdateParams {
         #[serde(rename = "type")]
         pub kind: String,
+        /// Fetches this update from here; empty or absent takes the `geox-url` link in force, which
+        /// stays as it is either way.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub url: Option<String>,
     }
 }
 

@@ -443,7 +443,10 @@ pub fn split_rule(line: &str, need_target: bool) -> RuleParts<'_> {
                 body = before;
             }
             if let Some(body) = body {
-                parts.payload = Cow::Owned(fields(body).collect::<Vec<_>>().join(","));
+                parts.payload = match parts.kind.as_ref() {
+                    "NOT" | "OR" | "AND" | "SUB-RULE" => Cow::Borrowed(field(body)),
+                    _ => Cow::Owned(fields(body).collect::<Vec<_>>().join(",")),
+                };
             }
         }
         _ => {
@@ -844,6 +847,20 @@ mod tests {
                 Cond::UrlRegex(r"^http:\/\/.+\/amdc\/(a|b)\)".into()),
                 Cond::UserAgent("Alibaba*".into()),
             ])
+        );
+        let agent = Cond::UserAgent("*(KHTML, like Gecko)*".into());
+        let quoted = r#"(USER-AGENT , "*(KHTML, like Gecko)*")"#;
+        assert_eq!(
+            ok(&format!("AND, ( (DOMAIN, a.com) , {quoted} ) , REJECT")).cond,
+            Cond::And(vec![Cond::Domain("a.com".into()), agent.clone()])
+        );
+        assert_eq!(
+            parse_entry(&format!("OR,((NOT,({quoted})))")).unwrap().cond,
+            Cond::Or(vec![Cond::Not(Box::new(agent.clone()))])
+        );
+        assert_eq!(
+            ok(&format!("SUB-RULE, {quoted} , inner")).cond,
+            Cond::SubRule(Box::new(agent))
         );
         assert!(parse_rule("URL-REGEX,^a(b,DIRECT").is_err());
         assert_eq!(

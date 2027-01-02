@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::hosts::HostValue;
 use crate::provider::{RuleBehavior, RuleFormat};
+use crate::rule::{Cond, parse_entry, parse_rule};
 use crate::{LoadOptions, Profile, load_str};
 
 const BASE: &str = "\
@@ -205,6 +206,42 @@ fn a_modules_user_agent_and_url_regex_rules_are_kept() {
     );
     let rules: Vec<&str> = profile.rules.iter().take(lines.len()).collect();
     assert_eq!(rules, lines);
+}
+
+#[test]
+fn a_module_s_http_rules_keep_a_pattern_that_holds_commas() {
+    let text = r#"[Rule]
+URL-REGEX,"^https://a\.test/\d{1,3}$",REJECT
+AND,((DOMAIN,a.test),(USER-AGENT,"*(KHTML, like Gecko)*")),REJECT
+NOT,((OR,((URL-REGEX,"/x{1,2}"),(USER-AGENT,"b,c")))),DIRECT
+RULE-SET,Mine,REJECT
+[Ruleset Mine]
+USER-AGENT,"d, e"
+"#;
+    let profile = profile(&inline("commas", text), BTreeMap::new());
+    let refused = &profile.modules[0].refused_rules;
+    assert!(refused.is_empty(), "{refused:?}");
+    let url = |pattern: &str| Cond::UrlRegex(pattern.into());
+    let agent = |pattern: &str| Cond::UserAgent(pattern.into());
+    let read: Vec<Cond> = profile
+        .rules
+        .iter()
+        .take(3)
+        .map(|line| parse_rule(line).unwrap().cond)
+        .collect();
+    assert_eq!(
+        read,
+        [
+            url(r"^https://a\.test/\d{1,3}$"),
+            Cond::And(vec![
+                Cond::Domain("a.test".into()),
+                agent("*(KHTML, like Gecko)*"),
+            ]),
+            Cond::Not(Box::new(Cond::Or(vec![url("/x{1,2}"), agent("b,c")]))),
+        ]
+    );
+    let payload = profile.rule_providers[0].raw["payload"][0].as_str();
+    assert_eq!(parse_entry(payload.unwrap()).unwrap().cond, agent("d, e"));
 }
 
 #[test]

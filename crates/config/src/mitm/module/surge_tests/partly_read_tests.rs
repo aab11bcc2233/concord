@@ -125,6 +125,29 @@ fn a_dns_list_or_host_loses_only_what_does_not_read() {
 }
 
 #[test]
+fn the_direct_node_and_fallback_servers_lose_only_what_does_not_read() {
+    let def = read(
+        "[General]\ndirect-dns-server = 1.0.0.1, nonsense\nproxy-dns-server = worse, 1.0.0.2\nfallback-dns-server = 1.0.0.3, bad one, system\n",
+    );
+    let network = &def.network;
+    let lists = [
+        &network.direct_nameserver,
+        &network.proxy_server_nameserver,
+        &network.fallback,
+    ]
+    .map(|edit| edit.as_ref().unwrap().before.clone());
+    assert_eq!(
+        lists,
+        [
+            vec!["1.0.0.1"],
+            vec!["1.0.0.2"],
+            vec!["1.0.0.3", "system://"]
+        ]
+    );
+    assert_eq!(details(&def), ["\"nonsense\"", "\"worse\"", "\"bad one\""]);
+}
+
+#[test]
 fn a_loon_line_goes_without_the_headers_that_frame_the_message() {
     let line = |actions: &str| {
         read(&format!(

@@ -28,6 +28,8 @@ use super::stream::MieruStream;
 use super::underlay::{EVENT_QUEUE, Handle, Link, Out, Queues, Wire};
 use crate::testing::{LoopbackHop, test_env};
 
+mod oversized_tests;
+
 const USER: &str = "mieru-user";
 const PASSWORD: &str = "mieru-pass";
 const REPLY: [u8; 10] = [5, 0, 0, 1, 0, 0, 0, 0, 0, 0];

@@ -26,8 +26,8 @@ pub enum Policy {
 }
 
 /// A rule without its policy: what goes before it in a profile's `rules` line. HTTP rules
-/// (`URL-REGEX`, `USER-AGENT`) stay as written, inside a logical rule too; a `URL-REGEX`
-/// payload may hold commas.
+/// (`URL-REGEX`, `USER-AGENT`) keep their payload as written, in double quotes where it holds
+/// commas, inside a logical rule too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleRule {
     pub rule: String,
@@ -534,6 +534,7 @@ fn translate(kind: &str, payload: &str, depth: usize) -> Result<(String, bool), 
             network @ ("TCP" | "UDP") => network.to_string(),
             _ => return Err(invalid()),
         },
+        "URL-REGEX" | "USER-AGENT" if value.contains(',') => format!("\"{value}\""),
         "URL-REGEX" | "USER-AGENT" if !value.is_empty() => value.to_string(),
         _ if value.is_empty() || value.contains(',') => return Err(invalid()),
         _ => value.to_string(),
@@ -688,7 +689,7 @@ mod tests {
         assert_eq!(
             rule(r#"AND,((URL-REGEX,"^https?://a\.test/x{1,2}"),(USER-AGENT,Foo*)),REJECT"#),
             (
-                r"AND,((URL-REGEX,^https?://a\.test/x{1,2}),(USER-AGENT,Foo*))".into(),
+                r#"AND,((URL-REGEX,"^https?://a\.test/x{1,2}"),(USER-AGENT,Foo*))"#.into(),
                 Policy::Builtin("REJECT"),
                 false
             )

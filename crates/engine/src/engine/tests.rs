@@ -329,7 +329,7 @@ async fn shutdown_ends_a_geo_update_in_flight_and_frees_its_claim() {
         })
         .await
         .unwrap();
-    engine.geo_update("ASN").unwrap();
+    engine.geo_update("ASN", None).await.unwrap();
     let (mut download, _) = tokio::time::timeout(Duration::from_secs(10), server.accept())
         .await
         .unwrap()
@@ -345,7 +345,7 @@ async fn shutdown_ends_a_geo_update_in_flight_and_frees_its_claim() {
         "the update was still running when shutdown returned"
     );
     engine.init_async(home_dir, 0).await.unwrap();
-    assert!(engine.geo_update("ASN").is_ok());
+    assert!(engine.geo_update("ASN", None).await.is_ok());
     engine.shutdown().await;
 }
 

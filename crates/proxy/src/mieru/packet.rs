@@ -8,7 +8,7 @@ use std::time::Duration;
 use concord_common::addr::unmap;
 use concord_common::packet::{PacketSession, recv_packet, send_packet};
 use concord_common::{Address, PacketBuf, Tasks};
-use concord_platform::is_unconnected_icmp_report;
+use concord_platform::{is_lost_datagram, is_unconnected_icmp_report};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -169,10 +169,12 @@ impl Carrier {
 
     async fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, Option<SocketAddr>)> {
         match self {
-            Carrier::Socket(socket) => socket
-                .recv_from(buf)
-                .await
-                .map(|(len, from)| (len, Some(from))),
+            Carrier::Socket(socket) => loop {
+                match socket.recv_from(buf).await {
+                    Err(err) if is_lost_datagram(&err) => {}
+                    got => return got.map(|(len, from)| (len, Some(from))),
+                }
+            },
             Carrier::Session(session) => {
                 let (pkt, from) = recv_packet(&**session).await?;
                 let len = pkt.len().min(buf.len());

@@ -3991,6 +3991,13 @@
       "properties": {
         "type": {
           "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Fetches this update from here; empty or absent takes the `geox-url` link in force, which\nstays as it is either way."
         }
       },
       "required": [
@@ -4167,6 +4174,10 @@
           ],
           "description": "Send the running `counters` in the deltas. Default true; a client\nthat shows no traffic figures turns them off and the stream carries\nonly opens and closes, each close still with its final totals."
         },
+        "countersOnly": {
+          "type": "boolean",
+          "description": "Send no connection whole, for a client that has them from another\nwatch: `counters` then also has the totals of the snapshot's\nconnections and of each newly opened one, and the deltas have only\n`counters` and `closed`. Overrides `counters`."
+        },
         "limit": {
           "type": [
             "integer",
@@ -4214,6 +4225,13 @@
           "items": {
             "$ref": "#/$defs/ConnectionInfo"
           }
+        },
+        "counters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectionCounter"
+          },
+          "description": "In place of `connections` when the subscription asked for `countersOnly`."
         },
         "more": {
           "type": [
@@ -4633,6 +4651,31 @@
       ],
       "description": "When each step of setting the connection up happened, in microseconds after `accepted`.\nA step the connection did not take is absent; all are fixed by the time it is opened."
     },
+    "ConnectionCounter": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "upload": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "download": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "upload",
+        "download"
+      ]
+    },
     "ConnectionDelta": {
       "type": "object",
       "properties": {
@@ -4662,35 +4705,10 @@
           "items": {
             "$ref": "#/$defs/ConnectionEnd"
           },
-          "description": "Every id in `closed` has an entry here with why it ended."
+          "description": "Every id in `closed` has an entry here with why it ended, unless the\nsubscription asked for `countersOnly`."
         }
       },
       "description": "An `opened` entry that a client already has is a repeat and replaces it.\nA connection that opened and closed between two batches is in both lists,\nso apply `opened` first, then `counters` and `ended`, then `closed`."
-    },
-    "ConnectionCounter": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "upload": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        },
-        "download": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "id",
-        "upload",
-        "download"
-      ]
     },
     "ConnectionEnd": {
       "type": "object",

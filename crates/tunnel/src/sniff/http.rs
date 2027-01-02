@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use concord_common::addr::split_inner_host_port;
 use concord_common::domain::lowercase;
-use concord_common::http_text::is_token;
+use concord_common::http_text::opens_http1;
 
 use super::dispatcher::DataSniffer;
 use super::error::SniffError;
@@ -12,7 +12,6 @@ const METHODS: [&[u8]; 9] = [
     b"GET", b"POST", b"HEAD", b"PUT", b"DELETE", b"OPTIONS", b"CONNECT", b"PATCH", b"TRACE",
 ];
 
-const H1_VERSION: &[u8] = b"HTTP/1.";
 pub(super) const H2_CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 pub(super) const H2_FRAME_HEADER_LEN: usize = 9;
 pub(super) const H2_DEFAULT_MAX_FRAME_SIZE: usize = 1 << 14;
@@ -79,29 +78,7 @@ pub(crate) fn opens_http(data: &[u8], passed: &mut usize) -> Option<bool> {
     if H2_CLIENT_PREFACE.starts_with(preface) {
         return (preface.len() == H2_CLIENT_PREFACE.len()).then_some(true);
     }
-    if *passed == 0 {
-        let method = data.split(|byte| *byte == b' ').next()?;
-        if !is_token(method) {
-            return Some(false);
-        }
-        if method.len() == data.len() {
-            return None;
-        }
-        *passed = method.len() + 1;
-    }
-    let ends = |byte: &u8| *byte <= b' ' || *byte == 0x7f;
-    let unread = data.get(*passed..)?;
-    *passed += unread.iter().position(ends).unwrap_or(unread.len());
-    let (before, rest) = data.split_at_checked(*passed)?;
-    let version = match rest.split_first()? {
-        (b' ', version) if !before.ends_with(b" ") => version,
-        _ => return Some(false),
-    };
-    let version = version.get(..H1_VERSION.len()).unwrap_or(version);
-    if !H1_VERSION.starts_with(version) {
-        return Some(false);
-    }
-    (version == H1_VERSION).then_some(true)
+    opens_http1(data, passed)
 }
 
 fn leading_char(data: &[u8]) -> Option<(char, usize)> {

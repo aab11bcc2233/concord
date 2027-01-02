@@ -13,13 +13,13 @@ use concord_engine::{
     RecordView, RouteMatch, Service,
 };
 use concord_proto::types::{
-    Capabilities, ChangeOrigin, ConnectionDecryption, ConnectionEnd, ConnectionEndReason,
-    ConnectionFailure, ConnectionFailureKind, ConnectionInfo, ConnectionTiming, CoreEvent,
-    DecryptionOutcome, DelayRecord, DnsEntry, DnsQueryResult, DnsQuestion, DnsRecord as WireRecord,
-    FaultReason, FaultService, Features, FindProcessMode, GeneralState, ListParams, LogLevel,
-    Network, ProviderInfo, ProviderKind, ProxyState, RuleMatch, RuleNeed, ServiceFault,
-    StateChangeKind, TunState, TunnelMode, UnknownRule, UrlHealth, UsageBatch, UsageEntry, Warning,
-    WarningSubject,
+    Capabilities, ChangeOrigin, ConnectionCounter, ConnectionDecryption, ConnectionEnd,
+    ConnectionEndReason, ConnectionFailure, ConnectionFailureKind, ConnectionInfo,
+    ConnectionTiming, CoreEvent, DecryptionOutcome, DelayRecord, DnsEntry, DnsQueryResult,
+    DnsQuestion, DnsRecord as WireRecord, FaultReason, FaultService, Features, FindProcessMode,
+    GeneralState, ListParams, LogLevel, Network, ProviderInfo, ProviderKind, ProxyState, RuleMatch,
+    RuleNeed, ServiceFault, StateChangeKind, TunState, TunnelMode, UnknownRule, UrlHealth,
+    UsageBatch, UsageEntry, Warning, WarningSubject,
 };
 use concord_proto::{ApiError, ErrorData};
 use serde_json::Value;
@@ -279,6 +279,21 @@ fn some(text: &str) -> Option<String> {
 
 fn some_list(list: &Option<Vec<String>>) -> Option<Vec<String>> {
     list.clone().filter(|list| !list.is_empty())
+}
+
+pub fn connection_totals(record: &ConnRecord) -> (u64, u64) {
+    (
+        record.upload.load(Ordering::Relaxed),
+        record.download.load(Ordering::Relaxed),
+    )
+}
+
+pub fn connection_counter((id, (upload, download)): (u64, (u64, u64))) -> ConnectionCounter {
+    ConnectionCounter {
+        id,
+        upload,
+        download,
+    }
 }
 
 /// The sparse form of a connection: what clients read, with empty values left out.

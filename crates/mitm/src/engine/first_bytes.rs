@@ -3,33 +3,16 @@
 use std::time::Duration;
 
 use concord_common::Undecrypted;
+use concord_common::http_text::opens_http1;
 use concord_common::intercept::{InterceptFlow, ModuleName, SERVER_NAME_WAIT};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::HEAD_WAIT;
 use crate::clienthello::{
-    ClientHello, HelloError, Peeker, RECORD_TYPE_HANDSHAKE, peek_client_hello,
+    ClientHello, HelloError, MAX_OPENING_LEN, Peeker, RECORD_TYPE_HANDSHAKE, peek_client_hello,
 };
 
 const FIRST_BYTE_WAIT: Duration = Duration::from_secs(5);
-const HTTP_METHODS: [&[u8]; 8] = [
-    b"GET ",
-    b"POST ",
-    b"PUT ",
-    b"HEAD ",
-    b"DELETE ",
-    b"OPTIONS ",
-    b"PATCH ",
-    b"TRACE ",
-];
-
-fn looks_like_http(data: &[u8]) -> bool {
-    HTTP_METHODS.iter().any(|method| data.starts_with(method))
-}
-
-fn may_become_http(data: &[u8]) -> bool {
-    HTTP_METHODS.iter().any(|method| method.starts_with(data))
-}
 
 pub(super) enum Sniffed {
     /// A TLS record, whose ClientHello is due by the deadline.
@@ -71,19 +54,20 @@ pub(super) async fn sniff(peeker: &mut Peeker) -> Sniffed {
     if peeker.buf.first() == Some(&RECORD_TYPE_HANDSHAKE) {
         return Sniffed::Tls(deadline);
     }
-    let method = async {
-        while !looks_like_http(&peeker.buf) {
-            let more = peeker.buf.len() + 1;
-            if !may_become_http(&peeker.buf) {
-                return Sniffed::Other(Some(Undecrypted::Foreign));
+    let request = async {
+        let mut passed = 0;
+        loop {
+            match opens_http1(&peeker.buf, &mut passed) {
+                Some(true) if !peeker.buf.starts_with(b"CONNECT ") => return Sniffed::Http,
+                None if peeker.buf.len() < MAX_OPENING_LEN => {}
+                _ => return Sniffed::Other(Some(Undecrypted::Foreign)),
             }
-            if peeker.fill(more).await.is_err() {
+            if peeker.read_more().await.is_err() {
                 return Sniffed::Other(None);
             }
         }
-        Sniffed::Http
     };
-    timeout_at(deadline, method)
+    timeout_at(deadline, request)
         .await
         .unwrap_or(Sniffed::Other(Some(Undecrypted::Silent)))
 }
@@ -102,18 +86,10 @@ pub(super) async fn read_hello(
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
     use crate::engine::ALPN_HTTP1;
-
-    #[test]
-    fn http_methods_are_told_by_their_first_bytes() {
-        assert!(looks_like_http(b"GET / HTTP/1.1"));
-        assert!(looks_like_http(b"OPTIONS *"));
-        assert!(!looks_like_http(b"SSH-2.0-OpenSSH_9.9\r\n"));
-        assert!(!looks_like_http(b"GE"));
-    }
 
     fn peeker() -> (tokio::io::DuplexStream, Peeker) {
         let (far, near) = tokio::io::duplex(1 << 16);
@@ -147,9 +123,30 @@ mod tests {
         assert_eq!(started.elapsed(), Duration::from_secs(5));
     }
 
+    #[tokio::test]
+    async fn a_request_is_taken_whatever_its_method() {
+        let wire = b"PROPFIND /dav/ HTTP/1.1\r\nHost: example.test\r\n\r\n";
+        let (mut far, mut peeker) = peeker();
+        far.write_all(wire).await.unwrap();
+        assert!(matches!(sniff(&mut peeker).await, Sniffed::Http));
+        drop(far);
+        let mut replayed = Vec::new();
+        peeker
+            .into_replay()
+            .read_to_end(&mut replayed)
+            .await
+            .unwrap();
+        assert_eq!(replayed, wire);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn bytes_no_request_starts_with_are_relayed_at_once() {
-        for wire in [&b"\x00\x01"[..], b"GEX"] {
+        for wire in [
+            &b"\x00\x01"[..],
+            b"SSH-2.0-OpenSSH_9.9\r\n",
+            b"CONNECT example.test:443 HTTP/1.1\r\n",
+            b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+        ] {
             let (mut far, mut peeker) = peeker();
             far.write_all(wire).await.unwrap();
             let started = Instant::now();
