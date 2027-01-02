@@ -16,7 +16,6 @@ pub fn parse_prefix(text: &str) -> Option<(IpAddr, u8)> {
     (bits <= width(addr)).then_some((addr, bits))
 }
 
-/// What a TUN has for an address where the config names none.
 pub const DEFAULT_TUN_INET4: &str = "198.18.0.1/30";
 pub const DEFAULT_TUN_INET6: &str = "fdfe:dcba:9876::1/126";
 

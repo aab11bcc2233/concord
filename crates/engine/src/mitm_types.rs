@@ -1,6 +1,6 @@
 pub use concord_config::mitm::module::{
-    DomainEntry, IgnoreReason, ListEdit, ModuleFormat, ModuleMeta, ModuleOff, ModuleRule,
-    NetworkDef, Policy, ResourceKind, RuleSetDef, RuleSetSource,
+    DomainEntry, IgnoreReason, ModuleFormat, ModuleMeta, ModuleOff, ModuleRule, NetworkDef, Policy,
+    ResourceKind, RuleSetDef, RuleSetSource,
 };
 pub use concord_config::mitm::modules::{ModuleProblem, RefusedRule};
 pub use concord_mitm::{

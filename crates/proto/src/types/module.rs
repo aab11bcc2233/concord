@@ -160,6 +160,7 @@ dto! {
         pub lines: Vec<u32>,
     }
 
+    #[derive(Default)]
     pub struct MitmListEdit {
         pub replace: bool,
         pub before: Vec<String>,

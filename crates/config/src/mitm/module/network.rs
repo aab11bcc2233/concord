@@ -7,65 +7,55 @@ use indexmap::IndexMap;
 use ipnetwork::IpNetwork;
 use serde::Serialize;
 
+use super::ListEdit;
 use super::source::{ListMark, list_mark};
 use crate::dns::{UpstreamScheme, parse_upstream};
 use crate::hosts::SCRIPT_PREFIX;
 use crate::mitm::text::quote;
 
-/// How a module changes one of the profile's lists: `before` goes ahead of it, `after` behind
-/// it, and with `replace` the profile's own entries are dropped.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct ListEdit {
-    pub replace: bool,
-    pub before: Vec<String>,
-    pub after: Vec<String>,
+pub(super) fn list_edit(mark: ListMark, loon: bool, values: Vec<String>) -> ListEdit {
+    match mark {
+        ListMark::Insert => ListEdit {
+            before: values,
+            ..ListEdit::default()
+        },
+        ListMark::Append => ListEdit {
+            after: values,
+            ..ListEdit::default()
+        },
+        ListMark::Plain if loon => ListEdit {
+            after: values,
+            ..ListEdit::default()
+        },
+        ListMark::Plain => ListEdit {
+            replace: true,
+            before: values,
+            after: Vec::new(),
+        },
+    }
 }
 
-impl ListEdit {
-    pub(super) fn of(mark: ListMark, loon: bool, values: Vec<String>) -> ListEdit {
-        match mark {
-            ListMark::Insert => ListEdit {
-                before: values,
-                ..ListEdit::default()
-            },
-            ListMark::Append => ListEdit {
-                after: values,
-                ..ListEdit::default()
-            },
-            ListMark::Plain if loon => ListEdit {
-                after: values,
-                ..ListEdit::default()
-            },
-            ListMark::Plain => ListEdit {
-                replace: true,
-                before: values,
-                after: Vec::new(),
-            },
-        }
-    }
-
-    /// `edits` as one, each made over the result of those ahead of it.
-    pub fn merged(edits: impl IntoIterator<Item = ListEdit>) -> Option<ListEdit> {
-        let mut edits: Vec<ListEdit> = edits.into_iter().collect();
-        let kept = edits.split_off(edits.iter().rposition(|edit| edit.replace).unwrap_or(0));
-        let replace = kept.first()?.replace;
-        let (before, after): (Vec<_>, Vec<_>) = kept
-            .into_iter()
-            .map(|edit| (edit.before, edit.after))
-            .unzip();
-        Some(ListEdit {
-            replace,
-            before: before.into_iter().rev().flatten().collect(),
-            after: after.into_iter().flatten().collect(),
-        })
-    }
+/// `edits` as one, each made over the result of those ahead of it.
+pub fn merged_edits(edits: impl IntoIterator<Item = ListEdit>) -> Option<ListEdit> {
+    let mut edits: Vec<ListEdit> = edits.into_iter().collect();
+    let kept = edits.split_off(edits.iter().rposition(|edit| edit.replace).unwrap_or(0));
+    let replace = kept.first()?.replace;
+    let (before, after): (Vec<_>, Vec<_>) = kept
+        .into_iter()
+        .map(|edit| (edit.before, edit.after))
+        .unzip();
+    Some(ListEdit {
+        replace,
+        before: before.into_iter().rev().flatten().collect(),
+        after: after.into_iter().flatten().collect(),
+    })
 }
 
 /// In mihomo's keys: `dns.nameserver`, `dns.default-nameserver`, `dns.direct-nameserver`,
 /// `dns.proxy-server-nameserver`, `dns.fallback`, `dns.fake-ip-filter`,
 /// `dns.nameserver-policy`, `hosts`, `tun.route-address`, `tun.route-exclude-address` and
 /// the host's proxy bypass list.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkDef {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -308,9 +298,7 @@ impl NetworkEdits {
         let loon = loon || loon_key;
         let fold = |key: Key| {
             let of_key = edits.iter().filter(|(each, ..)| *each == key);
-            ListEdit::merged(
-                of_key.map(|(_, mark, values)| ListEdit::of(*mark, loon, values.clone())),
-            )
+            merged_edits(of_key.map(|(_, mark, values)| list_edit(*mark, loon, values.clone())))
         };
         let plain = fold(Key::PlainDns);
         let encrypted = fold(Key::EncryptedDns);
@@ -330,7 +318,7 @@ impl NetworkEdits {
             _ => None,
         };
         def.nameserver = match (plain, encrypted) {
-            (Some(plain), Some(encrypted)) if loon => ListEdit::merged([plain, encrypted]),
+            (Some(plain), Some(encrypted)) if loon => merged_edits([plain, encrypted]),
             (_, Some(encrypted)) => Some(encrypted),
             (plain, None) => plain,
         };

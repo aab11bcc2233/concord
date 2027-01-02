@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::module::{
     Environment, ListEdit, ModuleDef, ModuleInput, ModuleLimit, NetworkDef, Policy, RuleSetDef,
-    RuleSetSource, is_url, read_module,
+    RuleSetSource, is_url, merged_edits, read_module,
 };
 use super::text::shown_start;
 use super::{
@@ -465,7 +465,7 @@ pub(crate) fn script_names(
 fn merged_network<'a>(modules: impl Iterator<Item = &'a AppliedModule>) -> NetworkDef {
     let networks: Vec<&NetworkDef> = modules.map(|module| &module.def.network).collect();
     let edit = |list: fn(&NetworkDef) -> &Option<ListEdit>| {
-        ListEdit::merged(networks.iter().filter_map(|network| list(network).clone()))
+        merged_edits(networks.iter().filter_map(|network| list(network).clone()))
     };
     let mut merged = NetworkDef {
         nameserver: edit(|network| &network.nameserver),

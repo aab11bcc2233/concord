@@ -2,7 +2,7 @@ use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, ready};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use concord_common::stream_buffer::{self, BufferRequirements, OwnedDrain, StreamBuffer};
 use concord_common::sync::lock;
@@ -441,10 +441,17 @@ pub(crate) struct H1Transport {
     tasks: Tasks,
 }
 
+struct IdleConn {
+    conn: BoxStream,
+    since: Instant,
+    /// `since` by the wall clock: the monotonic one may stand still while the device sleeps.
+    since_wall: SystemTime,
+}
+
 #[derive(Default)]
 struct Idle {
     /// The one idle longest comes first.
-    conns: Vec<(BoxStream, Instant)>,
+    conns: Vec<IdleConn>,
     /// Runs until it finds no connection left.
     reaper: Option<AbortOnDropHandle<()>>,
 }
@@ -457,12 +464,12 @@ async fn reap(idle: Weak<Mutex<Idle>>) {
             };
             let mut idle = lock(&idle);
             let now = Instant::now();
-            idle.conns.retain(|(_, since)| now < *since + IDLE_TIMEOUT);
-            let Some((_, oldest)) = idle.conns.first() else {
+            idle.conns.retain(|idle| now < idle.since + IDLE_TIMEOUT);
+            let Some(oldest) = idle.conns.first() else {
                 idle.reaper = None;
                 return;
             };
-            *oldest + IDLE_TIMEOUT
+            oldest.since + IDLE_TIMEOUT
         };
         tokio::time::sleep_until(next).await;
     }
@@ -480,7 +487,11 @@ impl H1Transport {
     fn keep(&self, conn: BoxStream) {
         let mut idle = lock(&self.idle);
         if idle.conns.len() < MAX_IDLE {
-            idle.conns.push((conn, Instant::now()));
+            idle.conns.push(IdleConn {
+                conn,
+                since: Instant::now(),
+                since_wall: SystemTime::now(),
+            });
             idle.reaper.get_or_insert_with(|| {
                 let reaper = self.tasks.spawn(reap(Arc::downgrade(&self.idle)));
                 AbortOnDropHandle::new(reaper)
@@ -492,7 +503,14 @@ impl H1Transport {
         if scope.is_barred() {
             return None;
         }
-        lock(&self.idle).conns.pop().map(|(conn, _)| conn)
+        let mut idle = lock(&self.idle);
+        while let Some(last) = idle.conns.pop() {
+            let age = last.since_wall.elapsed().unwrap_or_default();
+            if age <= IDLE_TIMEOUT {
+                return Some(last.conn);
+            }
+        }
+        None
     }
 
     async fn fresh(&self, scope: &crate::DialScope) -> io::Result<BoxStream> {
@@ -715,6 +733,20 @@ mod tests {
         let (req, scope) = (post(), crate::DialScope::default());
         let sent = transport.fixed(&req, b"one".to_vec(), &scope);
         assert_eq!(sent.await.unwrap(), 200);
+    }
+
+    #[tokio::test]
+    async fn a_connection_idle_past_its_time_by_the_wall_clock_is_closed_and_not_taken() {
+        let dial: DialFn = Arc::new(|| Box::pin(async { Err(io::Error::other("no dial")) }));
+        let transport = H1Transport::new(dial, tasks());
+        let (near, mut far) = duplex(64);
+        transport.keep(Box::new(near));
+        lock(&transport.idle).conns[0].since_wall -= IDLE_TIMEOUT + Duration::from_secs(1);
+
+        assert!(transport.idle(&crate::DialScope::default()).is_none());
+        let mut buf = [0u8; 1];
+        let end = tokio::time::timeout(Duration::from_secs(5), far.read(&mut buf));
+        assert_eq!(end.await.expect("the connection is closed").unwrap(), 0);
     }
 
     #[tokio::test]

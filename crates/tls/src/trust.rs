@@ -58,7 +58,6 @@ pub(crate) struct HelloKey {
 
 /// Nodes that verify alike share a config: a profile can hold 100,000 of them, and
 /// resumption is off, so a config keeps no state from one server for another.
-///
 /// Dead configs are pruned once the map doubles past what was live, so a prune costs O(1) per
 /// insert however many nodes the profile holds.
 #[derive(Debug)]

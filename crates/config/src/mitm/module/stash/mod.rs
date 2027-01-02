@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use serde_json::{Map, Value};
 
 use super::arguments::Arguments;
-use super::network::{bootstrap_server, dns_server};
+use super::network::{bootstrap_server, dns_server, list_edit};
 use super::rule::{Refusal, RuleReader};
 use super::source::{ListMark, numbered, section_name};
 use super::surge::Reader;
@@ -462,7 +462,7 @@ fn read_dns(
             } else {
                 ListMark::Insert
             };
-            ListEdit::of(mark, false, values)
+            list_edit(mark, false, values)
         };
         let servers = |items: &[String],
                        read: fn(&str) -> Option<String>|

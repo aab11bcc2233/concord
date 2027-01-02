@@ -14,7 +14,7 @@ use concord_common::task::until_cancelled;
 use concord_common::{
     Address, BoxRead, BoxStream, BoxWrite, IoSide, PacketSession, Tasks, recv_packet, send_slice,
 };
-use concord_platform::is_unconnected_icmp_report;
+use concord_platform::is_lost_datagram;
 use easytier_core::socket::tcp::{VirtualTcpListener, VirtualTcpSocket, VirtualTcpSplit};
 use easytier_core::socket::udp::VirtualUdpSocket;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -263,7 +263,7 @@ impl Udp {
         }
         loop {
             match self.socket.recv_from(buf).await {
-                Err(err) if is_unconnected_icmp_report(&err) => {}
+                Err(err) if is_lost_datagram(&err) => {}
                 received => return received,
             }
         }

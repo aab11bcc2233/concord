@@ -151,15 +151,6 @@ impl SingMuxClient {
         self.request(MuxStreamKind::Tcp, destination, scope).await
     }
 
-    /// A UDP flow to one fixed destination: each packet is a 2-byte length and its payload.
-    pub async fn connect_udp(
-        self: &Arc<Self>,
-        destination: &Address,
-        scope: &crate::DialScope,
-    ) -> io::Result<BoxStream> {
-        self.request(MuxStreamKind::Udp, destination, scope).await
-    }
-
     /// A UDP socket whose every packet is a SOCKS address, a 2-byte length and its payload.
     pub async fn listen_packet(
         self: &Arc<Self>,
@@ -171,7 +162,7 @@ impl SingMuxClient {
             .await
     }
 
-    async fn request(
+    pub async fn request(
         self: &Arc<Self>,
         kind: MuxStreamKind,
         destination: &Address,

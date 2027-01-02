@@ -1,13 +1,13 @@
 use concord_engine::mitm_types::{
-    DomainEntry, FailureReason, FetchFailure, ListEdit, ModuleProblem, ModuleRule, ModuleStatus,
-    ModuleView, NetworkDef, Policy, RefusedRule, ResourceState, ResourceStatus, RuleSetDef,
-    RuleSetSource, RuleView,
+    DomainEntry, FailureReason, FetchFailure, ModuleProblem, ModuleRule, ModuleStatus, ModuleView,
+    NetworkDef, Policy, RefusedRule, ResourceState, ResourceStatus, RuleSetDef, RuleSetSource,
+    RuleView,
 };
 use concord_proto::types::{
-    MitmDomainEntry, MitmFetchFailure, MitmFetchFailureReason, MitmListEdit, MitmModuleNetwork,
-    MitmModulePolicy, MitmModuleProblem, MitmModuleResourceStatus, MitmModuleRule,
-    MitmModuleRuleSet, MitmModuleStatus, MitmModuleStatusList, MitmModuleView, MitmRefusedRule,
-    MitmResourceState, MitmRuleSetSource,
+    MitmDomainEntry, MitmFetchFailure, MitmFetchFailureReason, MitmModuleNetwork, MitmModulePolicy,
+    MitmModuleProblem, MitmModuleResourceStatus, MitmModuleRule, MitmModuleRuleSet,
+    MitmModuleStatus, MitmModuleStatusList, MitmModuleView, MitmRefusedRule, MitmResourceState,
+    MitmRuleSetSource,
 };
 
 pub fn module_view(view: ModuleView) -> MitmModuleView {
@@ -90,10 +90,6 @@ fn rule_set(set: RuleSetDef) -> MitmModuleRuleSet {
     }
 }
 
-project_struct! {
-    fn list_edit(ListEdit) -> MitmListEdit { replace, before, after }
-}
-
 fn domain_entries(entries: Vec<DomainEntry>) -> Vec<MitmDomainEntry> {
     entries
         .into_iter()
@@ -110,17 +106,17 @@ fn domain_entries(entries: Vec<DomainEntry>) -> Vec<MitmDomainEntry> {
 
 project_struct! {
     fn network(NetworkDef) -> MitmModuleNetwork {
-        nameserver: nameserver.map(list_edit),
-        default_nameserver: default_nameserver.map(list_edit),
-        direct_nameserver: direct_nameserver.map(list_edit),
-        proxy_server_nameserver: proxy_server_nameserver.map(list_edit),
-        fallback: fallback.map(list_edit),
-        fake_ip_filter: fake_ip_filter.map(list_edit),
+        nameserver,
+        default_nameserver,
+        direct_nameserver,
+        proxy_server_nameserver,
+        fallback,
+        fake_ip_filter,
         nameserver_policy: domain_entries(nameserver_policy),
         hosts: domain_entries(hosts),
         route_address,
-        route_exclude_address: route_exclude_address.map(list_edit),
-        bypass_domain: bypass_domain.map(list_edit),
+        route_exclude_address,
+        bypass_domain,
         lines,
     }
 }
@@ -216,10 +212,10 @@ mod tests {
     use concord_proto::types::{
         MitmArgumentKind, MitmBodyReplacement, MitmBodyRewrite, MitmDataType, MitmHeader,
         MitmHeaderAction, MitmHeaderRewrite, MitmHostEntry, MitmHosts, MitmIssue, MitmIssueKind,
-        MitmLineEntry, MitmLineView, MitmMapLocal, MitmModuleArgument, MitmModuleIgnored,
-        MitmModuleInlineRule, MitmModuleResource, MitmPhase, MitmRuleProviderKind, MitmScript,
-        MitmScriptKind, MitmSourceEntry, MitmSources, MitmUrlAction, MitmUrlRewrite,
-        MitmValidateResult,
+        MitmLineEntry, MitmLineView, MitmListEdit, MitmMapLocal, MitmModuleArgument,
+        MitmModuleIgnored, MitmModuleInlineRule, MitmModuleResource, MitmPhase,
+        MitmRuleProviderKind, MitmScript, MitmScriptKind, MitmSourceEntry, MitmSources,
+        MitmUrlAction, MitmUrlRewrite, MitmValidateResult,
     };
     use serde::Serialize;
     use serde_json::{Value, json};
@@ -379,7 +375,7 @@ mod tests {
     }
 
     fn network_def() -> NetworkDef {
-        let edit = ListEdit {
+        let edit = MitmListEdit {
             replace: true,
             before: vec!["1.1.1.1".into()],
             after: vec!["8.8.8.8".into()],

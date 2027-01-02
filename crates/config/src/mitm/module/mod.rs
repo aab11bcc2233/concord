@@ -54,13 +54,13 @@ use super::{Items, MitmDef, MitmLine, Read};
 use crate::report::Platform;
 
 pub use concord_proto::types::{
-    MitmArgumentKind as ArgumentKind, MitmIgnoreReason as IgnoreReason,
+    MitmArgumentKind as ArgumentKind, MitmIgnoreReason as IgnoreReason, MitmListEdit as ListEdit,
     MitmModuleArgument as ArgumentDef, MitmModuleFormat as ModuleFormat,
     MitmModuleInlineRule as InlineRule, MitmModuleMeta as ModuleMeta, MitmModuleOff as ModuleOff,
     MitmModuleResource as ResourceDef, MitmResourceKind as ResourceKind,
     MitmRuleProviderKind as ProviderKind,
 };
-pub use network::{DomainEntry, ListEdit, NetworkDef};
+pub use network::{DomainEntry, NetworkDef, merged_edits};
 pub use requirement::Environment;
 pub use resource::InlineFile;
 pub(crate) use resource::is_url;
