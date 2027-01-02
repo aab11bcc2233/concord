@@ -89,6 +89,22 @@ impl Control {
         Ok(Empty {})
     }
 
+    pub(super) async fn mesh_who_is(
+        &self,
+        params: MeshWhoIsParams,
+    ) -> Result<MeshWhoIsResult, ApiError> {
+        let socket = |field, text: &str| {
+            text.parse()
+                .map_err(|_| ApiError::invalid_field(field, "not a socket address"))
+        };
+        let source = socket("source", &params.source)?;
+        let target = socket("target", &params.target)?;
+        let control = self.mesh(params.network).control;
+        Ok(MeshWhoIsResult {
+            same_user: control.is_same_user(source, target),
+        })
+    }
+
     pub(super) async fn mesh_ping(
         &self,
         params: MeshPingParams,
@@ -117,7 +133,7 @@ impl Control {
 #[cfg(test)]
 mod tests {
     use std::io;
-    use std::net::IpAddr;
+    use std::net::{IpAddr, SocketAddr};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -232,6 +248,10 @@ mod tests {
             lock(&self.asked).push(format!("https for {name:?}"));
         }
 
+        fn is_same_user(&self, source: SocketAddr, target: SocketAddr) -> bool {
+            source.port() == 50000 && target.port() == 9191
+        }
+
         async fn ping(
             &self,
             peer: IpAddr,
@@ -337,6 +357,10 @@ mod tests {
         }
 
         fn set_https(&self, _: Option<core::HttpsPermit>) {}
+
+        fn is_same_user(&self, _: SocketAddr, _: SocketAddr) -> bool {
+            false
+        }
     }
 
     #[tokio::test]
@@ -388,6 +412,37 @@ mod tests {
         assert!(
             matches!(&unsupported.data, ErrorData::Unsupported { capability, .. } if capability.as_deref() == Some("mesh.tailscale"))
         );
+    }
+
+    #[tokio::test]
+    async fn who_is_answers_for_a_connection_and_refuses_what_is_no_address() {
+        let control = control_with(Tailnet::waiting_for_login());
+        let ask = async |source: &str, target: &str| {
+            let params = MeshWhoIsParams {
+                network: MeshNetwork::Tailscale,
+                source: source.into(),
+                target: target.into(),
+            };
+            let answer = control.mesh_who_is(params).await;
+            answer
+                .map(|answer| answer.same_user)
+                .map_err(|err| err.data)
+        };
+        assert!(matches!(
+            ask("127.0.0.1:50000", "127.0.0.1:9191").await,
+            Ok(true)
+        ));
+        assert!(matches!(ask("[::1]:50001", "[::1]:9191").await, Ok(false)));
+        for (source, target, field) in [
+            ("localhost:50000", "127.0.0.1:9191", "source"),
+            ("127.0.0.1:50000", "127.0.0.1", "target"),
+        ] {
+            let refused = ask(source, target).await;
+            assert!(
+                matches!(&refused, Err(ErrorData::InvalidParams { path }) if path.as_deref() == Some(field)),
+                "{refused:?}"
+            );
+        }
     }
 
     #[tokio::test]

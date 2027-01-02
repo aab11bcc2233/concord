@@ -57,7 +57,8 @@ impl Admission {
             others.tcp.remove(&HTTPS_PORT);
             retired.merge(tunnel.stack.admit_inbound(&others, &taker));
             self.https.open = door.and_then(|door| {
-                taker = door.front(&taker, &tunnel.tasks)?;
+                let visitors = &self.https.visitors;
+                taker = door.front(&taker, &tunnel.tasks, tunnel.holders(), visitors)?;
                 Some(door)
             });
         }

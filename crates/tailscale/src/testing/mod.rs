@@ -7,7 +7,7 @@ mod control;
 mod env;
 mod relay;
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -20,6 +20,30 @@ pub use acme::{CA_HOST, FakeCa, served};
 pub use control::{Device, FakeControl};
 pub use env::TestEnv;
 pub use relay::FakeRelay;
+
+use crate::types::{Holder, Holders, Installed, NodeId};
+
+#[derive(Default)]
+pub struct Holding(watch::Sender<Installed>);
+
+impl Holding {
+    /// `held` names a device and the version of the network map it has held `addr` since.
+    pub fn set(&self, addr: IpAddr, held: Option<(i64, u64)>) {
+        self.0.send_modify(|installed| {
+            match held {
+                Some((id, since)) => {
+                    let id = NodeId(id);
+                    installed.holders.insert(addr, Holder { id, since })
+                }
+                None => installed.holders.remove(&addr),
+            };
+        });
+    }
+
+    pub fn holders(&self) -> Holders {
+        Holders(self.0.subscribe())
+    }
+}
 
 #[derive(Clone)]
 struct Scope {

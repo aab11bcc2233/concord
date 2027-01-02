@@ -1,17 +1,20 @@
 //! HTTPS on port 443 of the node's own addresses, for the loopback port the user agreed to. It is
 //! open only while a certificate for the agreed name is in use, and never takes plain text.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use concord_common::mesh::{HttpsPermit, InboundPorts, MeshHttpsState};
 use concord_common::serve::HANDSHAKE_TIMEOUT;
 use concord_common::{
-    Address, BoxStream, FlowHandler, FlowMeta, Tasks, UdpAssoc, UdpFlow, UdpPayload, UdpReply,
+    Address, BoxStream, Dialed, FlowHandler, FlowMeta, Tasks, UdpAssoc, UdpFlow, UdpPayload,
+    UdpReply,
 };
-use concord_tailscale::{Certificate, Served};
+use concord_tailscale::{Certificate, Holders, Served};
 use concord_tls::server::{ClientAuth, ServerOptions, TlsServer};
 use tokio_util::sync::CancellationToken;
 
+use super::visitors::{Visitor, Visitors};
 use super::{SlotState, TailnetSlot, bump_watch};
 
 pub(super) const HTTPS_PORT: u16 = 443;
@@ -21,6 +24,7 @@ pub(super) struct HttpsSide {
     permit: Option<HttpsPermit>,
     pub(super) certificate: Certificate,
     pub(super) open: Option<Door>,
+    pub(super) visitors: Arc<Visitors>,
 }
 
 #[derive(Clone)]
@@ -65,6 +69,8 @@ impl Door {
         &self,
         inner: &Arc<dyn FlowHandler>,
         tasks: &Tasks,
+        holders: Option<Holders>,
+        visitors: &Arc<Visitors>,
     ) -> Option<Arc<dyn FlowHandler>> {
         let tls = TlsServer::new(&ServerOptions {
             certs: self.served.certs.clone(),
@@ -80,6 +86,8 @@ impl Door {
             tls,
             inner: inner.clone(),
             tasks: tasks.clone(),
+            holders,
+            visitors: visitors.clone(),
         }))
     }
 }
@@ -89,6 +97,20 @@ struct Front {
     tls: TlsServer,
     inner: Arc<dyn FlowHandler>,
     tasks: Tasks,
+    holders: Option<Holders>,
+    visitors: Arc<Visitors>,
+}
+
+impl Front {
+    fn visitor(&self, addr: IpAddr, scope: &CancellationToken) -> Option<Visitor> {
+        let holders = self.holders.clone()?;
+        Some(Visitor {
+            addr,
+            holder: holders.holder(addr)?,
+            holders,
+            scope: scope.clone(),
+        })
+    }
 }
 
 impl FlowHandler for Front {
@@ -100,18 +122,29 @@ impl FlowHandler for Front {
         self.inner.handle_udp(flow, payload, reply);
     }
 
-    fn handle_tcp_fixed(&self, mut meta: FlowMeta, stream: BoxStream, scope: CancellationToken) {
+    fn handle_tcp_fixed(
+        &self,
+        mut meta: FlowMeta,
+        stream: BoxStream,
+        scope: CancellationToken,
+        dialed: Option<Dialed>,
+    ) {
         match &mut meta.dst {
             Address::Socket(dst) if dst.port() == HTTPS_PORT => dst.set_port(self.door.to),
-            _ => return self.inner.handle_tcp_fixed(meta, stream, scope),
+            _ => return self.inner.handle_tcp_fixed(meta, stream, scope, dialed),
         }
         self.door.served.used.notify_one();
+        // Before the handshake, whose answer then reaches the holder alone.
+        let visitor = self.visitor(meta.src.ip(), &scope);
+        let dialed = visitor.map(|visitor| self.visitors.list(visitor));
         let (tls, inner) = (self.tls.clone(), self.inner.clone());
         self.tasks.spawn(async move {
             let shaking = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(stream));
             let shaken = scope.run_until_cancelled(shaking).await;
             match shaken {
-                Some(Ok(Ok(stream))) => inner.handle_tcp_fixed(meta, Box::new(stream), scope),
+                Some(Ok(Ok(stream))) => {
+                    inner.handle_tcp_fixed(meta, Box::new(stream), scope, dialed);
+                }
                 Some(Ok(Err(err))) => {
                     tracing::debug!("[Tailscale] a TLS handshake failed: {err}");
                 }
@@ -137,6 +170,11 @@ impl TailnetSlot {
                 state.inbound.https.certificate = certificate;
             }
         });
+    }
+
+    pub(crate) fn is_same_user(&self, source: SocketAddr, target: SocketAddr) -> bool {
+        let visitors = self.lock_state().inbound.https.visitors.clone();
+        visitors.is_same_user(source, target)
     }
 
     fn change_https(&self, change: impl FnOnce(&mut SlotState)) {

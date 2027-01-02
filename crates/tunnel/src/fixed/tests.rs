@@ -69,11 +69,21 @@ impl Rig {
     }
 
     fn open_tcp(&self, dst: SocketAddr, scope: &CancellationToken) -> DuplexStream {
+        self.open_tcp_for(dst, scope, None)
+    }
+
+    fn open_tcp_for(
+        &self,
+        dst: SocketAddr,
+        scope: &CancellationToken,
+        dialed: Option<Dialed>,
+    ) -> DuplexStream {
         let (ours, theirs) = tokio::io::duplex(4096);
         self.tunnel.handle_tcp_fixed(
             meta(Network::Tcp, peer(40000), dst),
             Box::new(theirs),
             scope.clone(),
+            dialed,
         );
         ours
     }
@@ -118,6 +128,23 @@ async fn answers(rig: &Rig, ip: IpAddr) {
 #[tokio::test]
 async fn a_connection_is_dialed_at_loopback_from_a_device_socket() {
     answers(&rig(), Ipv4Addr::LOCALHOST.into()).await;
+}
+
+#[tokio::test]
+async fn a_connection_its_taker_refuses_is_closed_with_nothing_relayed() {
+    let rig = rig();
+    let (listener, addr) = service(Ipv4Addr::LOCALHOST.into()).await;
+    let (told, dialed) = tokio::sync::oneshot::channel();
+    let refuse: Dialed = Box::new(move |stream| {
+        let _ = told.send(stream.peer_addr());
+        None
+    });
+    let mut client = rig.open_tcp_for(addr, &CancellationToken::new(), Some(refuse));
+    let _ = client.write_all(b"ping").await;
+    let mut backend = accept(&listener).await;
+    assert_eq!(dialed.await.unwrap(), Some(addr));
+    assert_eq!(backend.read(&mut [0; 4]).await.unwrap_or(0), 0);
+    ended(&mut client).await;
 }
 
 #[tokio::test]

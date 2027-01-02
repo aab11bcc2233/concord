@@ -788,6 +788,16 @@ paths, fields, status codes, `Authorization: Bearer` secret and CORS. The differ
   with a `fault` (`unsupported`, `rateLimited`, `unreachable`, `storage`) and
   `retryAt` in Unix milliseconds, absent when only a new permit brings another try. A profile cannot ask for this.
   mihomo has no equivalent; sing-box offers the node's certificate to its TLS inbounds.
+- **Tailscale HTTPS visitors:** the service behind port 443 can ask who a connection is from with `mesh.whoIs {network,
+  source, target}`, the two socket addresses of the connection as it accepted it. `sameUser` is true only for a
+  connection the core itself relays from port 443 for a device that belongs to the same user as this one, where neither
+  is tagged and the device is not there through sharing. It is false for programs of this device, for the plain ports,
+  and once the device has left the user or the tailnet, its address has gone to another device, or HTTPS was closed;
+  the core goes by the network map it has, so a change counts from when it arrives. Whoever a device of the user
+  forwards for counts as that device: the machines behind a subnet router that hides their addresses, and everyone who
+  may use a proxy it runs.
+  `userOwned` in the `https` of `mesh.status` says whether any device can be of the same user here: a tagged device has
+  no user.
 - **EasyTier:** `type: easytier` nodes take mihomo's options and join the network with easytier-core, the engine mihomo
   embeds, which is part of every Concord build. A node starts on first use, is restarted with mihomo's backoff when it
   fails, and stops when a reload or a provider update removes it; `reset_network`, and a TUN starting with auto-detected

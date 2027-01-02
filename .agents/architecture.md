@@ -194,17 +194,18 @@ nothing to do under memory pressure. Transmit slots that grew to hold a segmente
 The driver is one Tokio task per queue (`tun/src/stack/driver.rs`). Each poll runs rounds of device reads, stack
 input, timers and transmit until nothing is left or Tokio's cooperative budget, which every device read and write
 draws on, is spent, and a poll that still has work wakes itself, which puts it behind the worker's other tasks. A
-round reads at most `RX_BATCH` packets; on macOS, the one device that returns more than one packet per read, a read
+round reads at most `RX_BATCH` packets; on macOS and iOS, whose utun returns more than one packet per read, a read
 asks for `RX_BATCH_START` at first, twice as many after a full read and half as many after one under half full. A TCP
-segment goes to the device straight from its send queue while nothing waits ahead of it, except on macOS where a batch
-would carry it. Such a write draws on the budget but does not stop at its end, since a refused segment would only be
+segment goes to the device straight from its send queue while nothing waits ahead of it, except on macOS and iOS where a
+batch would carry it. Such a write draws on the budget but does not stop at its end, since a refused segment would only be
 copied into the transmit pool; without offload a round instead ends after as many packets as the pool holds. Before each pass it drains its own poller under `OwnWake`
 (`stack/own_wake.rs`), so the wakes that drain raises for the driver itself do not send it back through the
 scheduler. On Linux and Android the device and the sockets of adopted sessions sit on a queue poller
 (`tun/src/reactor.rs`): while the driver is busy they stay there, and when it goes idle `Reactor::set_busy` parks on
 that poller until the waits have cost what moving each descriptor back to Tokio would, then moves them. The
 trade-offs against sing-tun's engine goroutine are under "TUN driver scheduling" in
-`.agents/reference-choices/deliberate/tun.md`.
+`.agents/reference-choices/deliberate/tun.md`. The utun of an iOS packet tunnel refuses a packet its queue has no room
+for and never frees it, so `tun/src/device/gate.rs` holds packets back there by the interface's own packet count.
 
 ## Engine And Control Plane
 

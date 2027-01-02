@@ -262,7 +262,7 @@ pub(super) fn deliver(stack: &Arc<Stack>, arrivals: Vec<Arrival>) {
                     dst: loopback_of(stream.local_addr()),
                     dscp: 0,
                 };
-                handler.handle_tcp_fixed(meta, Box::new(stream), scope);
+                handler.handle_tcp_fixed(meta, Box::new(stream), scope, None);
             }
             Arrival::Udp {
                 assoc,

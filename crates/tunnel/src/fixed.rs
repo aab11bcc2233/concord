@@ -11,8 +11,8 @@ use std::time::Duration;
 use concord_common::sync::lock;
 use concord_common::task::until_cancelled;
 use concord_common::{
-    Address, BoxStream, ConnRecord, ConnStep, FlowMeta, PacketBuf, SockOpts, Special, UdpAssoc,
-    UdpFlow, UdpPayload, UdpReply,
+    Address, BoxStream, ConnRecord, ConnStep, Dialed, FlowMeta, PacketBuf, SockOpts, Special,
+    UdpAssoc, UdpFlow, UdpPayload, UdpReply,
 };
 use concord_group::Touch;
 use concord_net::relay;
@@ -97,6 +97,7 @@ pub(crate) async fn tcp(
     meta: FlowMeta,
     stream: BoxStream,
     scope: CancellationToken,
+    dialed: Option<Dialed>,
 ) {
     let closing = inner.table.closing();
     let set_up = async {
@@ -111,7 +112,13 @@ pub(crate) async fn tcp(
             .await
             .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()));
         match remote {
-            Ok(remote) => Some((remote, register(&inner, &admitted, &scope, &closing)?)),
+            Ok(remote) => {
+                let remote = match dialed {
+                    Some(dialed) => dialed(remote)?,
+                    None => remote,
+                };
+                Some((remote, register(&inner, &admitted, &scope, &closing)?))
+            }
             Err(error) => {
                 dial_failed(&inner, &admitted, &error);
                 None

@@ -21,5 +21,6 @@ pub use data::{Inbound, Outbound};
 pub use digest::{Digest, DigestDns, DigestPeer};
 pub use node::{Node, Started};
 pub use types::{
-    BackendState, DeviceDns, Env, IdentityEpoch, NodeConfig, NodeError, NodeView, Secret, Traffic,
+    BackendState, DeviceDns, Env, Holder, Holders, IdentityEpoch, NodeConfig, NodeError, NodeView,
+    Secret, Traffic,
 };

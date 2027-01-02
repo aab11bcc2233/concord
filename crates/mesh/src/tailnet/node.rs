@@ -10,8 +10,8 @@ use concord_common::mesh::{MeshLogin, MeshLoginBy, MeshPing, PEERAPI_PORT};
 use concord_common::{BoxStream, Tasks};
 use concord_proxy::stack::{DirectRx, DirectTx, Stack};
 use concord_tailscale::{
-    Certificate, Digest, Env, IdentityEpoch, Inbound, Node, NodeConfig, NodeError, NodeView,
-    Outbound, Started, Traffic,
+    Certificate, Digest, Env, Holders, IdentityEpoch, Inbound, Node, NodeConfig, NodeError,
+    NodeView, Outbound, Started, Traffic,
 };
 use tokio::sync::{Notify, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -134,6 +134,10 @@ impl TailnetNode {
             counts.sort_by(|a, b| a.id.cmp(&b.id));
             Ok(counts)
         }
+    }
+
+    pub(crate) fn holders(&self) -> Holders {
+        self.node.holders()
     }
 
     pub(crate) fn link_changed(&self) {

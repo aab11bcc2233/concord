@@ -16,6 +16,8 @@ pub struct Digest {
     pub dns: DigestDns,
     /// The node's own name, while the network offers a certificate for it.
     pub cert_name: Option<Arc<str>>,
+    /// Whether the node is a user's and not a tagged one, so that it can have devices of the same user.
+    pub user_owned: bool,
 }
 
 impl Digest {

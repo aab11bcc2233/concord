@@ -82,6 +82,7 @@ fn https(https: mesh::MeshHttps) -> MeshHttps {
         offered: !https.name.is_empty(),
         state,
         name: https.name,
+        user_owned: https.user_owned,
         fault,
         retry_at,
     }

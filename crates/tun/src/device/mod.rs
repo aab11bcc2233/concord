@@ -3,8 +3,10 @@ use std::task::{Context, Poll, Waker, ready};
 
 #[cfg(any(target_os = "android", target_env = "ohos"))]
 mod android;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod apple;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod gate;
 #[cfg(any(windows, test))]
 mod guid;
 #[cfg(linux_host)]
@@ -15,6 +17,7 @@ pub(crate) use self::linux::add_ipv4_addresses;
     target_os = "linux",
     target_os = "android",
     target_os = "macos",
+    target_os = "ios",
     windows
 )))]
 mod other;
@@ -259,6 +262,8 @@ pub struct TunDevice {
     inner: DeviceIo,
     name: String,
     index: Option<u32>,
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    gate: Option<gate::Gate>,
     #[cfg(linux_host)]
     offload: linux::Offload,
 }
@@ -280,22 +285,15 @@ impl TunDevice {
     }
 
     fn wrap(inner: tun_rs::AsyncDevice) -> Self {
-        #[cfg(target_os = "macos")]
-        {
-            use std::os::fd::AsRawFd;
-
-            let tuned = inner
-                .mtu()
-                .and_then(|mtu| concord_platform::utun_tune(inner.as_raw_fd(), usize::from(mtu)));
-            if let Err(err) = tuned {
-                tracing::warn!("utun pending-packet limit not set: {err}");
-            }
-        }
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let gate = apple::tune(&inner);
         let (name, index) = ownership::identity(&inner);
         TunDevice {
             inner: DeviceIo::Tokio(inner),
             name,
             index,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            gate,
             #[cfg(linux_host)]
             offload: linux::Offload::default(),
         }

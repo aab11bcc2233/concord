@@ -702,6 +702,17 @@
       }
     },
     {
+      "name": "mesh.whoIs",
+      "kind": "unary",
+      "exec": "concurrent",
+      "params": {
+        "$ref": "#/$defs/MeshWhoIsParams"
+      },
+      "result": {
+        "$ref": "#/$defs/MeshWhoIsResult"
+      }
+    },
+    {
       "name": "mesh.ping",
       "kind": "unary",
       "exec": "concurrent",
@@ -5840,6 +5851,10 @@
         "name": {
           "type": "string"
         },
+        "userOwned": {
+          "type": "boolean",
+          "description": "Whether `mesh.whoIs` can answer `sameUser` here: false on a tagged device, which has no user."
+        },
         "fault": {
           "anyOf": [
             {
@@ -5860,7 +5875,8 @@
       },
       "required": [
         "offered",
-        "state"
+        "state",
+        "userOwned"
       ]
     },
     "MeshHttpsState": {
@@ -5992,6 +6008,38 @@
         "name",
         "to",
         "protected"
+      ]
+    },
+    "MeshWhoIsParams": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "$ref": "#/$defs/MeshNetwork"
+        },
+        "source": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "network",
+        "source",
+        "target"
+      ],
+      "description": "A connection that reached a service on this device's loopback, by its two socket addresses."
+    },
+    "MeshWhoIsResult": {
+      "type": "object",
+      "properties": {
+        "sameUser": {
+          "type": "boolean",
+          "description": "The connection is one the core made for an HTTPS visitor that is another device of this\none's own user, neither tagged nor shared. False for anything else or uncertain."
+        }
+      },
+      "required": [
+        "sameUser"
       ]
     },
     "MeshPingParams": {

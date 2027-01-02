@@ -213,6 +213,7 @@ tunables. `module::*` covers every constant in that module and its submodules th
 | `proxy::snell::v6_profile::*` | Snell v6 PSK-derived profile constants, BLAKE2b seed, PRF, padding generators, salt shuffle and record sizing; mihomo Alpha `d46a8e8b` `transport/snell/v6_profile.go:20-108`, `:128-650`. These wire values determine ciphertext layout and authenticated padding. |
 | `proxy::snell::v6_profile::label::*` | Snell v6 profile PRF labels 0–39, including aliases for salt and first chunk cap; mihomo Alpha `d46a8e8b` `transport/snell/v6_profile.go:22-62`. |
 | `mesh::remembered::NAME_LIMIT` | The longest DNS name as text, 253 characters: 255 octets on the wire less the first length octet and the root label (RFC 1035 §2.3.4) |
+| `mesh::slot_https::HTTPS_PORT` | IANA well-known port for https, 443 (RFC 9110 §4.2.2) |
 | `common::mesh::PEERAPI_PORT` | The PeerAPI port a node with its own stack advertises, 1, which upstream Tailscale's fake PeerAPI listener takes (`tailscale v1.106.3-sing-box-1.15-mod.1` `ipn/ipnlocal/peerapi.go` `newFakePeerAPIListener`) |
 | `proxy::stack::inbound::TAG` | The top bit of a netstack accept tag, marking a connection admitted by a port table; an identifier, not a tunable |
 | `proxy::server::shadowquic::crypto::*` | RFC 8446 §6 alerts decrypt_error = 51 and internal_error = 80; RFC 9001 §5.3 QUIC AEAD 12-byte IV and 16-byte tag; RFC 9000 §15 QUIC v1 = 0x00000001; RFC 9000 §18.2 transport parameter IDs (`0x00`, `0x0f`) |
@@ -220,6 +221,7 @@ tunables. `module::*` covers every constant in that module and its submodules th
 | `platform::mem::task_memory::REV1_COUNT`, `platform::mem::task_memory::TASK_VM_INFO` | Apple `<mach/task_info.h>` `TASK_VM_INFO = 22` and `TASK_VM_INFO_REV1_COUNT` (`size_of::<TaskVmInfoRev1>() / size_of::<u32>()`, `sing` `v0.9.7` `common/memory/memory_darwin.go:40-46`) |
 | `tailscale::control::connect::HTTP_PORT` | IANA well-known port for http, 80 (RFC 9110 §4.2.1), tailscale 1.106.3 `control/ts2021/client.go:150` |
 | `tailscale::control::connect::HTTPS_PORT` | IANA well-known port for https, 443 (RFC 9110 §4.2.2), tailscale 1.106.3 `control/ts2021/client.go:150` |
+| `tailscale::control::cert::acme::HTTPS_PORT` | IANA well-known port for https, 443 (RFC 9110 §4.2.2) |
 | `tailscale::control::connect::EARLY_HEADER_BYTES` | The early payload header of the control protocol: 5 magic bytes and a 4-byte length, 9 bytes, the size of an HTTP/2 frame header (tailscale 1.106.3 `control/ts2021/conn.go:87,91`) |
 | `tailscale::control::feed::DNS_PROXY` | The version of the DNS proxy service, 1, which a node sends as its port (tailscale 1.106.3 `ipn/ipnlocal/local.go:6063-6069`) |
 | `tailscale::control::records::TAG_BYTES` | ChaCha20-Poly1305 tag, 16 bytes (RFC 8439 §2.8), on each Noise record (tailscale 1.106.3 `control/controlbase/conn.go:34`) |

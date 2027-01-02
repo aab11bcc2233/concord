@@ -220,6 +220,7 @@ pub(super) fn hostinfo(reach: &Reach) -> Hostinfo {
         os: os().into(),
         hostname: reach.config.hostname.clone(),
         userspace: Some(true),
+        sharee_node: false,
         net_info: Some(NetInfo {
             mapping_varies_by_dest_ip: report.mapping_varies,
             working_udp: report.udp,

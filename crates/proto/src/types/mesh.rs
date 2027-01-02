@@ -99,6 +99,8 @@ dto! {
         pub state: MeshHttpsState,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         pub name: String,
+        /// Whether `mesh.whoIs` can answer `sameUser` here: false on a tagged device, which has no user.
+        pub user_owned: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub fault: Option<MeshHttpsFault>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +157,19 @@ dto! {
         pub exit_node: String,
         pub peers: Vec<MeshPeer>,
         pub https: MeshHttps,
+    }
+
+    /// A connection that reached a service on this device's loopback, by its two socket addresses.
+    pub struct MeshWhoIsParams {
+        pub network: MeshNetwork,
+        pub source: String,
+        pub target: String,
+    }
+
+    pub struct MeshWhoIsResult {
+        /// The connection is one the core made for an HTTPS visitor that is another device of this
+        /// one's own user, neither tagged nor shared. False for anything else or uncertain.
+        pub same_user: bool,
     }
 
     pub struct MeshPingParams {

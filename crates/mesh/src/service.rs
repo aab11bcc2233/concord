@@ -1,5 +1,5 @@
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -456,6 +456,10 @@ impl MeshControl for Mesh {
         if let Some(spec) = &self.lock_current().spec {
             spec.slot().permit_https(self.inner.https.permit());
         }
+    }
+
+    fn is_same_user(&self, source: SocketAddr, target: SocketAddr) -> bool {
+        self.inner.active.load().is_same_user(source, target)
     }
 }
 

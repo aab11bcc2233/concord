@@ -62,9 +62,16 @@ pub trait FlowHandler: Send + Sync + 'static {
 
     /// Relays `stream` to exactly `meta.dst`, a socket address, from a socket of the device's
     /// own: no name, rule, sniffer, interceptor or joined network changes where it goes. The
-    /// dial and the relay both end once `scope` is cancelled. A handler that carries no such
-    /// flow drops the stream.
-    fn handle_tcp_fixed(&self, _meta: FlowMeta, _stream: BoxStream, _scope: CancellationToken) {}
+    /// dial and the relay both end once `scope` is cancelled. `dialed` is given the connection to
+    /// `meta.dst` before a byte is relayed. A handler that carries no such flow drops the stream.
+    fn handle_tcp_fixed(
+        &self,
+        _meta: FlowMeta,
+        _stream: BoxStream,
+        _scope: CancellationToken,
+        _dialed: Option<Dialed>,
+    ) {
+    }
 
     /// The UDP counterpart of [`handle_tcp_fixed`](Self::handle_tcp_fixed): every flow handed
     /// to the association goes to its own `dst`, and only that address answers it.
@@ -72,6 +79,9 @@ pub trait FlowHandler: Send + Sync + 'static {
         None
     }
 }
+
+/// Gives back the connection to relay through, or `None` to close both ends.
+pub type Dialed = Box<dyn FnOnce(BoxStream) -> Option<BoxStream> + Send>;
 
 /// One receive round of a reader that hands over many datagrams at once.
 pub trait UdpRound {

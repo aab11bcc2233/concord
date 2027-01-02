@@ -8,7 +8,7 @@ use concord_common::serve::InboundCx;
 pub(crate) use concord_common::serve::{HANDSHAKE_TIMEOUT, Peer};
 use concord_common::sync;
 use concord_common::{
-    Address, Answer, BoxStream, FlowHandler, FlowKey, FlowMeta, IcmpAnswer, InboundInfo,
+    Address, Answer, BoxStream, Dialed, FlowHandler, FlowKey, FlowMeta, IcmpAnswer, InboundInfo,
     InboundKind, Network, Special, UdpAssoc, UdpFlow, UdpPayload, UdpReply, UdpRound,
 };
 use concord_platform::Platform;
@@ -99,8 +99,14 @@ impl FlowHandler for Admitted {
         self.handler.open_udp_assoc()
     }
 
-    fn handle_tcp_fixed(&self, meta: FlowMeta, stream: BoxStream, scope: CancellationToken) {
-        self.handler.handle_tcp_fixed(meta, stream, scope);
+    fn handle_tcp_fixed(
+        &self,
+        meta: FlowMeta,
+        stream: BoxStream,
+        scope: CancellationToken,
+        dialed: Option<Dialed>,
+    ) {
+        self.handler.handle_tcp_fixed(meta, stream, scope, dialed);
     }
 
     fn open_udp_assoc_fixed(&self) -> Option<Arc<dyn UdpAssoc>> {

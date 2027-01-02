@@ -22,7 +22,8 @@ use super::queue::{Outgoing, Queues, contents};
 use super::routes::Routes;
 use crate::magic::{Arrived, From, Magic};
 use crate::types::{
-    IdentityEpoch, Install, Installed, Netmap, NodeError, NodeId, Peer, Traffic, WireCommand,
+    Holder, IdentityEpoch, Install, Installed, Netmap, NodeError, NodeId, Peer, Traffic,
+    WireCommand,
 };
 
 pub(super) async fn run(data: Data, tasks: Tasks) -> Result<(), NodeError> {
@@ -52,7 +53,10 @@ pub(super) async fn run(data: Data, tasks: Tasks) -> Result<(), NodeError> {
                 }
                 let next = install.borrow_and_update().clone();
                 wire.install(&next, &mut magic, &queues);
-                installed.send_replace(Installed { version: next.version });
+                installed.send_replace(Installed {
+                    version: next.version,
+                    holders: wire.holders.clone(),
+                });
             }
             () = queues.recv(&mut outgoing), if !magic.is_full() => wire.outbound(&mut outgoing, &mut magic),
             () = magic.recv(&mut arrived) => wire.inbound(&mut arrived, &mut magic, &queues),
@@ -74,6 +78,25 @@ async fn at(due: Option<Instant>) {
     }
 }
 
+/// One of `before` stays as it was while its device keeps the address.
+fn holders(
+    peers: &[Arc<Peer>],
+    routes: &Routes,
+    before: &HashMap<IpAddr, Holder>,
+    version: u64,
+) -> HashMap<IpAddr, Holder> {
+    let named = peers
+        .iter()
+        .flat_map(|peer| peer.same_user.iter().map(|&addr| (addr, peer.id)));
+    let held = named.filter(|&(addr, id)| routes.to(addr) == Some(id));
+    held.map(|(addr, id)| {
+        let kept = before.get(&addr).filter(|holder| holder.id == id);
+        let since = kept.map_or(version, |holder| holder.since);
+        (addr, Holder { id, since })
+    })
+    .collect()
+}
+
 struct Session {
     key: NodeKeyPair,
     tunnel: Endpoint,
@@ -92,6 +115,7 @@ struct Wire {
     ids: HashMap<NodeId, PeerId>,
     next_id: u32,
     routes: Routes,
+    holders: HashMap<IpAddr, Holder>,
     filter: Filter,
     masquerade: Masquerade,
     /// As Go counts them, from when the peer came or last changed its key.
@@ -109,6 +133,7 @@ impl Wire {
             ids: HashMap::new(),
             next_id: 0,
             routes: Routes::default(),
+            holders: HashMap::new(),
             filter: Filter::new(),
             masquerade: Masquerade::default(),
             traffic: HashMap::new(),
@@ -121,17 +146,22 @@ impl Wire {
             self.epoch = install.epoch;
             queues.seal(install.epoch);
             self.filter.clear();
+            self.holders.clear();
             self.session = None;
         }
         magic.install(install.map.as_deref(), Instant::now());
         match &install.map {
-            Some(map) => self.install_map(map),
+            Some(map) => {
+                self.install_map(map);
+                self.holders = holders(&map.peers, &self.routes, &self.holders, install.version);
+            }
             None => {
                 self.session = None;
                 self.peers.clear();
                 self.ids.clear();
                 self.traffic.clear();
                 self.routes = Routes::default();
+                self.holders.clear();
             }
         }
     }
@@ -377,5 +407,71 @@ impl Wire {
         self.peers
             .get(self.ids.get(&self.routes.to(addr)?)?)
             .map(|peer| &**peer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::watch;
+
+    use super::*;
+    use crate::magic::tests::peer;
+    use crate::types::Holders;
+
+    const ADDR: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(100, 64, 0, 9));
+
+    /// Devices that count as the same user's at [`ADDR`], by ID and what is routed to each.
+    fn tables(peers: &[(i64, &str)], version: u64, before: &Table) -> Table {
+        let peers = peers.iter().map(|&(id, net)| {
+            Arc::new(Peer {
+                id: NodeId(id),
+                addrs: vec![net.parse().unwrap()],
+                same_user: vec![ADDR],
+                ..peer()
+            })
+        });
+        let peers: Vec<_> = peers.collect();
+        let routes = Routes::new(peers.iter().map(|peer| &**peer), None);
+        holders(&peers, &routes, before, version)
+    }
+
+    type Table = HashMap<IpAddr, Holder>;
+
+    fn held(id: i64, since: u64) -> Option<Holder> {
+        let id = NodeId(id);
+        Some(Holder { id, since })
+    }
+
+    #[test]
+    fn an_address_is_held_by_the_device_it_routes_to_since_it_last_changed_hands() {
+        const OWN: &str = "100.64.0.9/32";
+        const ROUND: &str = "100.64.0.0/24";
+        let first = tables(&[(1, OWN), (2, ROUND)], 1, &Table::new());
+        assert_eq!(
+            first.get(&ADDR).copied(),
+            held(1, 1),
+            "not by a wider route"
+        );
+        let same = tables(&[(1, OWN)], 2, &first);
+        assert_eq!(same.get(&ADDR).copied(), held(1, 1));
+        let moved = tables(&[(1, ROUND), (2, OWN)], 3, &same);
+        assert_eq!(moved.get(&ADDR).copied(), held(2, 3));
+        let back = tables(&[(1, OWN)], 4, &moved);
+        assert_eq!(back.get(&ADDR).copied(), held(1, 4));
+        let unrouted = tables(&[(1, "100.64.1.0/24")], 5, &back);
+        assert_eq!(unrouted.get(&ADDR), None);
+    }
+
+    #[test]
+    fn nobody_holds_an_address_of_a_node_that_has_stopped() {
+        let holders = tables(&[(1, "100.64.0.9/32")], 1, &Table::new());
+        let (told, installed) = watch::channel(Installed {
+            version: 1,
+            holders,
+        });
+        let holders = Holders(installed);
+        assert_eq!(holders.holder(ADDR), held(1, 1));
+        drop(told);
+        assert_eq!(holders.holder(ADDR), None);
     }
 }
