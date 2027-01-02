@@ -42,6 +42,8 @@ pub struct ResourceProfile {
     pub mitm: Option<HostCeilings>,
     /// Set where the system kills the process at a memory limit.
     pub memory: Option<MemoryBudget>,
+    /// What was compiled from the profile leaves memory when nothing uses it.
+    pub reclaims_memory: bool,
 }
 
 /// What the memory watchdog runs under from the start. The host's `core.options` take precedence
@@ -190,6 +192,7 @@ impl HostProfile {
                     limit: IOS_MEMORY_LIMIT,
                     safety_margin: const { NonZeroU64::new(DEFAULT_SAFETY_MARGIN).unwrap() },
                 }),
+                reclaims_memory: true,
                 ..ResourceProfile::default()
             },
         }
@@ -276,6 +279,7 @@ mod tests {
             })
         );
         assert!(resources.memory.is_some());
+        assert!(resources.reclaims_memory);
         assert_eq!(resources.mitm, ios_mitm());
         assert!(resources.mitm.is_some());
         let lines = |of: &ResourceProfile| {
@@ -297,6 +301,7 @@ mod tests {
             h2_windows: None,
             mitm: None,
             memory: None,
+            reclaims_memory: false,
             ..resources.clone()
         };
         assert_eq!(leaves, ResourceProfile::default());

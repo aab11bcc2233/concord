@@ -3,6 +3,7 @@
 mod convert;
 mod detect;
 mod lines;
+mod mapped;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -10,13 +11,14 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arc_swap::{ArcSwap, Guard};
-use concord_common::cidr::IpCidrSet;
+use concord_common::cidr::{IpCidrSet, IpRanges};
 use concord_common::sync::lock;
 use concord_common::{Address, FlowMeta, InboundInfo, InboundKind, Network, RouteState};
 
 pub use concord_config::provider::{RuleBehavior as Behavior, RuleFormat as Format};
 pub use convert::{CompileSetError, SetInfo, dump_mrs};
 pub use detect::inspect_rule_set;
+pub use mapped::{FileBytes, FileForm};
 
 use crate::domain_set::{DomainSet, DomainSetBuilder};
 use crate::error::FormatError;
@@ -26,6 +28,7 @@ use crate::mrs::{self, MrsBehavior, MrsPayload};
 use crate::need::Reads;
 use crate::prog::Prog;
 use crate::program::{CompileEnv, CompileError};
+use mapped::Stored;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RuleSetError {
@@ -42,8 +45,8 @@ pub enum RuleSetError {
 }
 
 enum Body {
-    Domain(Option<DomainSet>),
-    Ip(IpCidrSet),
+    Domain(Option<Stored<DomainSet>>),
+    Ip(Stored<IpCidrSet>),
     Classical {
         prog: Prog,
         heap_bytes: usize,
@@ -107,24 +110,26 @@ impl GeoFault {
     }
 }
 
+fn heap_bytes(ranges: IpRanges<'_>) -> usize {
+    std::mem::size_of_val(ranges.v4) + std::mem::size_of_val(ranges.v6)
+}
+
 impl RuleSet {
     fn heap_bytes(&self) -> usize {
-        let domains = |set: &Option<DomainSet>| set.as_ref().map_or(0, DomainSet::heap_bytes);
-        let ranges = |set: &IpCidrSet| {
-            std::mem::size_of_val(set.v4_ranges()) + std::mem::size_of_val(set.v6_ranges())
-        };
         match &self.body {
-            Body::Domain(set) => domains(set),
-            Body::Ip(set) => ranges(set),
+            Body::Domain(set) => set.as_ref().map_or(0, Stored::<DomainSet>::heap_bytes),
+            Body::Ip(set) => set.heap_bytes(),
             Body::Classical { heap_bytes, .. } => *heap_bytes,
-            Body::Mixed { domains: set, ips } => domains(set) + ranges(ips),
+            Body::Mixed { domains, ips } => {
+                domains.as_ref().map_or(0, DomainSet::heap_bytes) + heap_bytes(ips.ranges())
+            }
         }
     }
 
     pub fn empty(behavior: Behavior) -> RuleSet {
         let body = match behavior {
             Behavior::Domain => Body::Domain(None),
-            Behavior::IpCidr => Body::Ip(IpCidrSet::new()),
+            Behavior::IpCidr => Body::Ip(Stored::Heap(IpCidrSet::new())),
             Behavior::Classical => Body::Classical {
                 prog: Prog::default(),
                 heap_bytes: 0,
@@ -141,8 +146,8 @@ impl RuleSet {
 
     fn from_mrs(file: mrs::Mrs) -> ParsedRuleSet {
         let body = match file.payload {
-            MrsPayload::Domain(set) => Body::Domain(Some(set)),
-            MrsPayload::IpCidr(set) => Body::Ip(set),
+            MrsPayload::Domain(set) => Body::Domain(Some(Stored::Heap(set))),
+            MrsPayload::IpCidr(set) => Body::Ip(Stored::Heap(set)),
         };
         ParsedRuleSet {
             set: RuleSet {
@@ -178,9 +183,9 @@ impl RuleSet {
         )
     }
 
-    pub fn ip_ranges(&self) -> Option<&IpCidrSet> {
+    pub fn ip_ranges(&self) -> Option<IpRanges<'_>> {
         match &self.body {
-            Body::Ip(set) => Some(set),
+            Body::Ip(set) => Some(set.view()),
             _ => None,
         }
     }
@@ -214,7 +219,7 @@ impl RuleSet {
                         None => count += 1,
                     }
                 }
-                Body::Domain(builder.build())
+                Body::Domain(builder.build().map(Stored::Heap))
             }
             Behavior::IpCidr => {
                 let mut set = IpCidrSet::new();
@@ -227,7 +232,7 @@ impl RuleSet {
                     }
                 }
                 set.merge();
-                Body::Ip(set)
+                Body::Ip(Stored::Heap(set))
             }
             Behavior::Classical => {
                 let built = crate::compile::compile_classical(entries, env);
@@ -289,7 +294,7 @@ impl RuleSet {
 
     pub(crate) fn matches(&self, ev: &mut Ev<'_>) -> EvResult {
         match &self.body {
-            Body::Domain(set) => Ok(set.as_ref().is_some_and(|set| set.has(ev.host))),
+            Body::Domain(set) => Ok(set.as_ref().is_some_and(|set| set.view().has(ev.host))),
             Body::Ip(set) => {
                 let ip = ev.ip(false, true)?;
                 Ok(ip.is_some_and(|ip| set.contains(ip)))
@@ -308,16 +313,16 @@ impl RuleSet {
     /// A domain-only query, as `nameserver-policy` and `fake-ip-filter` ask.
     pub fn match_domain(&self, host: &str, geo: &GeoStore) -> bool {
         match &self.body {
-            Body::Domain(set) | Body::Mixed { domains: set, .. } => {
-                set.as_ref().is_some_and(|set| set.has(host))
-            }
+            Body::Domain(set) => set.as_ref().is_some_and(|set| set.view().has(host)),
+            Body::Mixed { domains, .. } => domains.as_ref().is_some_and(|set| set.has(host)),
             _ => self.query(host, None, geo),
         }
     }
 
     pub fn match_ip(&self, ip: IpAddr, geo: &GeoStore) -> bool {
         match &self.body {
-            Body::Ip(set) | Body::Mixed { ips: set, .. } => set.contains(ip),
+            Body::Ip(set) => set.contains(ip),
+            Body::Mixed { ips, .. } => ips.contains(ip),
             _ => self.query("", Some(ip), geo),
         }
     }

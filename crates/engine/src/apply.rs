@@ -442,7 +442,8 @@ fn rule_providers_of(
             env.events.clone(),
             env.route.clone(),
         )?
-        .with_etag_support(profile.general.etag_support),
+        .with_etag_support(profile.general.etag_support)
+        .with_reclaimed_memory(env.host.resources.reclaims_memory),
     );
     crate::tun::redirect::RouteSets::of(&profile.tun, Some(&rule_providers))?;
     crate::tun::redirect::admit(&profile.tun, profile.general.routing_mark)?;

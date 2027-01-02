@@ -362,6 +362,9 @@ directory, so the next start does not parse them again. A cached file is tied to
 build; a file an update replaces is removed, and so are those no loaded rule set uses once each of a configuration's
 rule sets has tried to load. The directory can be deleted at any time.
 
+In an iOS Packet Tunnel the domain and IP rule sets, `.mrs` ones included, are kept there uncompressed and matched in the
+file, so the arrays that hold their rules do not stay on the heap. A set whose file cannot be written does.
+
 ## Routing
 
 `rematch` outbounds support `target-rematch-name` and `target-sub-rule`, including empty strings that clear a

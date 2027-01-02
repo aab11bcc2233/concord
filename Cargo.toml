@@ -208,6 +208,7 @@ ts_noise = "=0.8.1"
 ts_packet = "=0.8.1"
 ts_tunnel = "=0.8.1"
 uuid = { version = "1", features = ["v4"] }
+zerocopy = { version = "0.8", default-features = false }
 tempfile = "3"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
