@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use concord_common::intercept::{
-    ConnInterceptor, FlowName, InterceptFlow, Offer, SERVER_NAME_WAIT, UpstreamDialer,
+    ConnInterceptor, FlowName, InterceptFlow, ModuleName, Offer, SERVER_NAME_WAIT, UpstreamDialer,
 };
 use concord_common::sync::lock;
 use concord_common::{BoxStream, CoreEvent, EventSink, ScriptNotification, Undecrypted};
@@ -668,7 +668,13 @@ enum Sniffed {
 }
 
 /// False for a failed read, which is left to whoever reads next.
-async fn is_silent(peeker: &mut Peeker, listed: bool) -> bool {
+async fn is_silent(peeker: &mut Peeker, listed: bool, flow: &InterceptFlow) -> bool {
+    // A client that said nothing to the read for modules was waited for longer than this already.
+    let wait = if flow.module_name == ModuleName::Missing {
+        Duration::ZERO
+    } else {
+        SERVER_NAME_WAIT
+    };
     let first = async {
         if listed {
             peeker.fill(1).await
@@ -676,7 +682,7 @@ async fn is_silent(peeker: &mut Peeker, listed: bool) -> bool {
             peeker.read_ahead().await
         }
     };
-    let read = timeout(SERVER_NAME_WAIT, first).await;
+    let read = timeout(wait, first).await;
     if peeker.buf.is_empty() {
         peeker.buf = Vec::new();
     }
@@ -741,7 +747,7 @@ impl ConnInterceptor for MitmEngine {
             return Offer::Declined { stream, head, why };
         }
         let mut peeker = Peeker::new(stream, head);
-        if flow.port == HTTPS_PORT && is_silent(&mut peeker, matched).await {
+        if flow.port == HTTPS_PORT && is_silent(&mut peeker, matched, flow).await {
             let (stream, _) = peeker.into_parts();
             return Offer::Silent { stream };
         }

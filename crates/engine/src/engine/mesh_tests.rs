@@ -4776,6 +4776,7 @@ impl ClaimRig {
                 dst: Address::Domain(dst.into(), 80),
             },
             name: FlowName::new(Some(dst.into()), sniffed.map(Into::into)),
+            module_name: Default::default(),
             dst_ip: None,
             port: 80,
             timing: ConnTiming::default(),

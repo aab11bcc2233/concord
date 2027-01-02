@@ -1,4 +1,5 @@
 use concord_common::{Network, RouteState};
+use concord_config::rule::RuleLines;
 use indexmap::IndexMap;
 
 use crate::geo::GeoFile;
@@ -2347,5 +2348,30 @@ fn a_trial_takes_what_it_cannot_decide_not_to_match_and_says_what_it_lacked() {
         let undecided = run.undecided();
         let needs: Vec<_> = undecided.iter().flat_map(|rule| &rule.needs).collect();
         assert_eq!(format!("{target} {needs:?}"), answer, "{condition}");
+    }
+}
+
+#[test]
+fn a_name_is_wanted_only_for_a_rule_of_a_module_that_can_match_one() {
+    let kit = Kit::new();
+    kit.sets.declare("names", Behavior::Domain);
+    kit.sets.declare("addresses", Behavior::IpCidr);
+    let wanted = |rule: &str, of_modules: usize| {
+        let mut lines: RuleLines = [rule, "MATCH,DIRECT"].into_iter().collect();
+        lines.of_modules = of_modules;
+        let program = RouteProgram::compile_lines(&lines, &IndexMap::new(), &kit.env(8)).unwrap();
+        program.modules_match_names()
+    };
+    for rule in [
+        "DOMAIN,a.test,REJECT",
+        "DOMAIN-KEYWORD,a,REJECT",
+        "RULE-SET,names,REJECT",
+        "AND,((DST-PORT,443),(NOT,((DOMAIN-SUFFIX,a.test)))),REJECT",
+    ] {
+        assert!(wanted(rule, 1), "{rule}");
+        assert!(!wanted(rule, 0), "{rule} of the profile");
+    }
+    for rule in ["DST-PORT,443,REJECT", "RULE-SET,addresses,REJECT"] {
+        assert!(!wanted(rule, 1), "{rule}");
     }
 }

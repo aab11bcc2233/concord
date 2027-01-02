@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::dns_upstream::Upstream;
 use crate::flow::{FlowState, pre_handle};
-use crate::intercept::{InterceptFlow, Offer};
+use crate::intercept::{InterceptFlow, ModuleName, Offer};
 use crate::opening::{self, Opening};
 use crate::route::{Decision, route};
 use crate::runtime::{Inner, LiveOptions, Runtime};
@@ -34,6 +34,8 @@ mod answering_tests;
 #[cfg(test)]
 mod first_bytes_tests;
 #[cfg(test)]
+mod module_names_tests;
+#[cfg(test)]
 mod protocol_tests;
 mod record;
 mod silent;
@@ -46,7 +48,8 @@ pub(crate) const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 const FIRST_BYTES_WINDOW: Duration = Duration::from_millis(200);
 const FIRST_BYTES_MAX: usize = 4 * 1024;
 
-/// The ports sing-box takes for server-first, whose flows do not wait for the client either.
+/// The ports sing-box takes for server-first, whose flows are neither sniffed nor held for the
+/// client.
 fn is_mail_port(port: u16) -> bool {
     matches!(port, 25 | 110 | 143 | 465 | 587 | 993 | 995)
 }
@@ -192,8 +195,12 @@ async fn set_up(
         pre_handle_failed = true;
     }
 
+    if !pre_handle_failed && runtime.wants_module_name(&flow) {
+        flow.module_name = ModuleName::Wanted;
+    }
     let mut head = Vec::new();
-    if runtime.sniffer.enabled() {
+    let sniffs = runtime.sniffer.enabled() || flow.module_name == ModuleName::Wanted;
+    if sniffs && !is_mail_port(flow.port) {
         let mut target = flow.sniff_target();
         if runtime
             .sniffer
@@ -344,11 +351,13 @@ async fn dial_reading_first_bytes(
 ) -> Result<Dialed, FailedDial> {
     let live = runtime.live();
     let waits = !is_mail_port(flow.port);
+    // Only a read of the client, by the sniffer or the interceptor, takes time before this.
+    let read_before = Instant::now() >= until;
     let mut opening = None;
+    let mut first = Vec::new();
     if runtime.program.reads_protocol(Network::Tcp) {
-        if !head.is_empty() {
-            flow.protocol = opening::of_stream(head);
-        } else if waits {
+        flow.protocol = opening::of_stream(head);
+        if head.is_empty() && waits {
             opening = Some(Arc::<Opening>::default());
             flow.opening.clone_from(&opening);
         }
@@ -357,13 +366,16 @@ async fn dial_reading_first_bytes(
     // Pinned before the branch: moved into one arm or the other, it would be held twice.
     let mut dialing = pin!(dial_traced(inner, runtime, flow, &live));
     if answering {
-        let mut first = Vec::new();
         let dialed = tokio::select! {
             biased;
             dialed = &mut dialing => dialed?,
             () = asked(opening) => {
-                // The client speaks only once answered, so its time to speak starts here.
-                let until = Instant::now() + FIRST_BYTES_WINDOW;
+                // The client speaks only once answered, which its first read does.
+                let until = if read_before {
+                    until
+                } else {
+                    Instant::now() + FIRST_BYTES_WINDOW
+                };
                 read_first_bytes(stream, &mut first, until, opening).await;
                 dialing.await?
             }
@@ -380,7 +392,6 @@ async fn dial_reading_first_bytes(
     if !head.is_empty() {
         return dialing.await;
     }
-    let mut first = Vec::new();
     let dialed = {
         let mut reading = pin!(read_first_bytes(stream, &mut first, until, opening));
         let mut read = false;

@@ -280,6 +280,8 @@ pub struct RouteState {
     pub host: Option<Host>,
     /// The name the flow was dialed by, when `host` is the one sniffed from it instead.
     pub dialed: Option<Host>,
+    /// The name a flow without one was read to be for, which only rules of modules match.
+    pub module_host: Option<Host>,
     pub ip: Option<IpAddr>,
     pub ip_resolved: bool,
     pub process: Option<Arc<ProcessInfo>>,

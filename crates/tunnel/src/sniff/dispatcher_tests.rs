@@ -97,6 +97,7 @@ fn need(n: usize) -> Result<String, SniffError> {
 }
 
 fn with_stubs(mut dispatcher: Dispatcher, stubs: Vec<(Stub, bool)>) -> Dispatcher {
+    dispatcher.enable = true;
     dispatcher.sniffers = stubs
         .into_iter()
         .map(|(stub, override_dest)| Configured {
@@ -139,8 +140,18 @@ fn real(entries: Vec<SnifferEntry>) -> Dispatcher {
 
 const SEGMENT: &[u8] = b"0123456789";
 
-fn failures(dispatcher: &Dispatcher, meta: &Meta) -> Option<u8> {
-    dispatcher.skip_list().get(&(meta.dst_ip, meta.dst_port))
+async fn sniff_domain(
+    dispatcher: &Dispatcher,
+    reader: &mut ChunkedReader,
+    head: &mut Vec<u8>,
+) -> Found {
+    let mut readings = [Reading {
+        candidates: dispatcher.tcp_candidates(80).collect(),
+        found: None,
+    }];
+    let read = dispatcher.sniff_domain(reader, head, &mut readings).await;
+    let [reading] = readings;
+    reading.finish(read).unwrap()
 }
 
 struct Case {
@@ -244,13 +255,7 @@ async fn feed_loop() {
         let mut head = Vec::new();
         let start = Instant::now();
 
-        let result = dispatcher
-            .sniff_domain(
-                &mut reader,
-                &mut head,
-                dispatcher.tcp_candidates(80).collect(),
-            )
-            .await;
+        let result = sniff_domain(&dispatcher, &mut reader, &mut head).await;
 
         match (case.host, case.error) {
             (Some(host), _) => assert_eq!(
@@ -332,13 +337,7 @@ async fn reads_the_smallest_candidate_request_next() {
     let mut reader = ChunkedReader::new(&[SEGMENT, SEGMENT, SEGMENT]);
     let mut head = Vec::new();
 
-    let result = dispatcher
-        .sniff_domain(
-            &mut reader,
-            &mut head,
-            dispatcher.tcp_candidates(80).collect(),
-        )
-        .await;
+    let result = sniff_domain(&dispatcher, &mut reader, &mut head).await;
 
     assert_eq!(
         result,
@@ -360,13 +359,7 @@ async fn continues_after_an_invalid_host() {
     let mut reader = ChunkedReader::new(&[SEGMENT]);
     let mut head = Vec::new();
 
-    let result = dispatcher
-        .sniff_domain(
-            &mut reader,
-            &mut head,
-            dispatcher.tcp_candidates(80).collect(),
-        )
-        .await;
+    let result = sniff_domain(&dispatcher, &mut reader, &mut head).await;
 
     assert_eq!(
         result,
@@ -380,7 +373,7 @@ async fn continues_after_an_invalid_host() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_follow_up_read_failure_through_sniff_tcp_keeps_head_and_records_failure() {
+async fn a_follow_up_read_failure_through_sniff_tcp_keeps_head() {
     let (waiting, _) = stub(|d| need(d.len() + 1));
     let dispatcher = with_stubs(pure_ip(), vec![(waiting, false)]);
     let mut reader = ChunkedReader::new(&[SEGMENT]).ending(End::Error);
@@ -393,29 +386,6 @@ async fn a_follow_up_read_failure_through_sniff_tcp_keeps_head_and_records_failu
             .await
     );
     assert_eq!(head, SEGMENT);
-    assert_eq!(failures(&dispatcher, &meta), Some(1));
-
-    let (waiting, _) = stub(|d| need(d.len() + 1));
-    let forced = with_stubs(
-        Dispatcher::new(DispatcherConfig {
-            enable: true,
-            force_domain: vec![always()],
-            ..Default::default()
-        }),
-        vec![(waiting, false)],
-    );
-    let mut reader = ChunkedReader::new(&[SEGMENT]).ending(End::Error);
-    let mut meta = Meta::new(80);
-    meta.host = Some("forced.example".into());
-    let mut head = Vec::new();
-
-    assert!(
-        !forced
-            .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-            .await
-    );
-    assert_eq!(head, SEGMENT);
-    assert_eq!(failures(&forced, &meta), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -476,7 +446,7 @@ async fn force_domain_is_evaluated_once_on_matching_port_and_skipped_off_port() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_stream_that_closes_before_its_first_byte_is_not_a_failure() {
+async fn a_stream_that_closes_before_its_first_byte_ends_the_read() {
     for end in [End::Error, End::Eof] {
         let (waiting, seen) = stub(|d| need(d.len() + 1));
         let dispatcher = with_stubs(pure_ip(), vec![(waiting, false)]);
@@ -490,37 +460,12 @@ async fn a_stream_that_closes_before_its_first_byte_is_not_a_failure() {
 
         assert!(!sniffed);
         assert!(lock(&seen).is_empty());
-        assert_eq!(failures(&dispatcher, &meta), None);
         assert!(head.is_empty());
     }
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_forced_initial_read_failure_is_not_cached() {
-    let (waiting, _) = stub(|d| need(d.len() + 1));
-    let dispatcher = with_stubs(
-        Dispatcher::new(DispatcherConfig {
-            enable: true,
-            force_domain: vec![always()],
-            ..Default::default()
-        }),
-        vec![(waiting, false)],
-    );
-    let mut reader = ChunkedReader::new(&[]).ending(End::Error);
-    let mut meta = Meta::new(80);
-    meta.host = Some("forced.example".into());
-    let mut head = Vec::new();
-
-    let sniffed = dispatcher
-        .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-        .await;
-
-    assert!(!sniffed);
-    assert_eq!(failures(&dispatcher, &meta), None);
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_first_byte_gets_one_second_and_the_rest_share_another() {
+async fn one_second_is_all_a_client_gets() {
     let (waiting, _) = stub(|d| need(d.len() + 1));
     let dispatcher = with_stubs(pure_ip(), vec![(waiting, false)]);
     let mut meta = Meta::new(80);
@@ -544,83 +489,46 @@ async fn the_first_byte_gets_one_second_and_the_rest_share_another() {
     );
     assert_eq!(start.elapsed(), Duration::from_secs(1));
     assert_eq!(head, SEGMENT);
+
+    let (mut client, mut far) = tokio::io::duplex(4096);
+    let says = async {
+        for _ in 0..4 {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            client.write_all(SEGMENT).await.unwrap();
+        }
+    };
+    let start = Instant::now();
+    let mut head = Vec::new();
+    let mut target = meta.target();
+    tokio::select! {
+        named = dispatcher.sniff_tcp(&mut far, &mut head, &mut target) => assert!(!named),
+        () = says => panic!("each piece got a time of its own"),
+    }
+    assert_eq!(start.elapsed(), Duration::from_secs(1));
+    assert_eq!(head, SEGMENT.repeat(2));
 }
 
 #[tokio::test(start_paused = true)]
-async fn six_failures_skip_the_destination_until_a_success() {
-    let (failing, _) = stub(|_| Err(SniffError::NotTls));
-    let dispatcher = with_stubs(pure_ip(), vec![(failing, false)]);
-    let mut meta = Meta::new(80);
-
-    for round in 1..=6 {
-        let mut reader = ChunkedReader::new(&[SEGMENT]);
-        let mut head = Vec::new();
-        assert!(
-            !dispatcher
-                .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-                .await
-        );
-        assert_eq!(failures(&dispatcher, &meta), Some(round));
+async fn silent_connections_do_not_keep_the_next_one_from_being_read() {
+    let hello = make_tls_records(&make_client_hello("ads.test", 0), &[]);
+    let sniffing = real(vec![entry(SnifferKind::Tls, false)]);
+    let read = ModuleName::Read("ads.test".into());
+    for (dispatcher, seen) in [
+        (sniffing, (true, ModuleName::Wanted)),
+        (plain(), (false, read)),
+    ] {
+        for _ in 0..10 {
+            let mut meta = Meta::new(443);
+            meta.module_name = ModuleName::Wanted;
+            let mut silent = ChunkedReader::new(&[]).ending(End::Stall);
+            let mut head = Vec::new();
+            let named = dispatcher
+                .sniff_tcp(&mut silent, &mut head, &mut meta.target())
+                .await;
+            assert_eq!((named, meta.module_name), (false, ModuleName::Missing));
+        }
+        assert_eq!(read_for_both(&dispatcher, &hello).await, seen);
     }
-
-    let mut reader = ChunkedReader::new(&[SEGMENT]);
-    let mut head = Vec::new();
-    assert!(
-        !dispatcher
-            .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-            .await
-    );
-    assert_eq!(reader.chunks.len(), 1, "a skipped destination is not read");
-    assert!(head.is_empty());
-
-    tokio::time::advance(Duration::from_secs(601)).await;
-    let mut reader = ChunkedReader::new(&[SEGMENT]);
-    assert!(
-        !dispatcher
-            .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-            .await
-    );
-    assert_eq!(
-        reader.chunks.len(),
-        0,
-        "the age expired, so it is read again"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn forcing_a_domain_bypasses_the_skip_list_and_success_clears_it() {
-    let (found, _) = stub(|_| Ok("example.com".into()));
-    let dispatcher = with_stubs(
-        Dispatcher::new(DispatcherConfig {
-            enable: true,
-            parse_pure_ip: true,
-            force_domain: vec![Arc::new(MatchFn(|d: &str| d == "forced.example"))],
-            ..Default::default()
-        }),
-        vec![(found, false)],
-    );
-    let mut meta = Meta::new(80);
-    for _ in 0..6 {
-        dispatcher
-            .skip_list()
-            .record_failure((meta.dst_ip, meta.dst_port));
-    }
-    let mut reader = ChunkedReader::new(&[SEGMENT]);
-    let mut head = Vec::new();
-    assert!(
-        !dispatcher
-            .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-            .await
-    );
-
-    meta.host = Some("forced.example".into());
-    let mut reader = ChunkedReader::new(&[SEGMENT]);
-    assert!(
-        dispatcher
-            .sniff_tcp(&mut reader, &mut head, &mut meta.target())
-            .await
-    );
-    assert_eq!(failures(&dispatcher, &meta), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -645,7 +553,6 @@ async fn skip_domain_and_non_domain_hosts_are_not_applied() {
     );
     assert_eq!(meta.sniff_host, None);
     assert_eq!(meta.host, None);
-    assert_eq!(failures(&dispatcher, &meta), None);
 }
 
 #[tokio::test(start_paused = true)]
@@ -722,7 +629,6 @@ async fn ports_outside_every_sniffer_are_not_read() {
             .await
     );
     assert_eq!(reader.chunks.len(), 1);
-    assert_eq!(failures(&dispatcher, &meta), None);
 }
 
 #[test]
@@ -1385,4 +1291,47 @@ async fn a_read_that_failed_behind_the_prefix_is_not_read_past() {
     );
     assert_eq!(head, b"GET / HTTP/1.1\r\nHost: example.co");
     assert_eq!(lock(&seen).as_slice(), &[30, 32]);
+}
+
+/// Reads `bytes` on port 443 for the profile's sniffing and for modules.
+async fn read_for_both(dispatcher: &Dispatcher, bytes: &[u8]) -> (bool, ModuleName) {
+    let mut meta = Meta::new(443);
+    meta.module_name = ModuleName::Wanted;
+    let mut reader = ChunkedReader::new(&[bytes]);
+    let named = dispatcher
+        .sniff_tcp(&mut reader, &mut Vec::new(), &mut meta.target())
+        .await;
+    (named, meta.module_name)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shared_read_gives_the_profile_and_modules_each_their_own_result() {
+    let hello = make_tls_records(&make_client_hello("ads.test", 0), &[]);
+    let read = || ModuleName::Read("ads.test".into());
+
+    let (found, _) = stub(|_| Ok("ads.test".into()));
+    let skipping = Dispatcher::new(DispatcherConfig {
+        enable: true,
+        parse_pure_ip: true,
+        skip_domain: vec![always()],
+        ..Default::default()
+    });
+    let skipping = with_stubs(skipping, vec![(found, false)]);
+    let seen = read_for_both(&skipping, &hello).await;
+    assert_eq!(seen, (false, read()), "a skipped domain");
+
+    let (failing, _) = stub(|_| Err(SniffError::NotHttp));
+    let failing = with_stubs(pure_ip(), vec![(failing, false)]);
+    let seen = read_for_both(&failing, &hello).await;
+    assert_eq!(seen, (false, read()), "fails for the profile alone");
+    let seen = read_for_both(&failing, SEGMENT).await;
+    assert_eq!(seen, (false, ModuleName::Missing), "both fail");
+
+    let seen = read_for_both(&plain(), SEGMENT).await;
+    assert_eq!(seen, (false, ModuleName::Missing), "read for modules alone");
+
+    let (found, _) = stub(|_| Ok("ads.test".into()));
+    let taking = with_stubs(pure_ip(), vec![(found, false)]);
+    let seen = read_for_both(&taking, &hello).await;
+    assert_eq!(seen, (true, ModuleName::Wanted), "taken");
 }

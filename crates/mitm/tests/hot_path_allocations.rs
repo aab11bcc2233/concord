@@ -192,6 +192,7 @@ async fn per_exchange(body: usize, rules: serde_json::Value) -> Counts {
             Address::Domain(name, _) => FlowName::Given(name.clone()),
             Address::Socket(_) => FlowName::Unnamed,
         },
+        module_name: Default::default(),
         dst_ip: None,
         port: 80,
         timing: ConnTiming::start(),

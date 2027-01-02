@@ -1,19 +1,18 @@
 use std::net::IpAddr;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
 use concord_common::addr::unmap;
-use concord_common::sync::lock;
+use concord_common::intercept::ModuleName;
 use concord_common::{DnsMode, Host};
 use tokio::io::{AsyncRead, ReadBuf};
 use tokio::time::{Instant, timeout_at};
 
 use super::error::SniffError;
 use super::http::HttpSniffer;
-use super::quic::QuicSniffer;
-use super::skip_list::{FAILURES_BEFORE_SKIP, SkipKey, SkipList};
+use super::quic::{Configured as QuicConfigured, QuicSniffer};
 use super::tls::TlsSniffer;
 use super::{DomainMatch, IpMatch};
 
@@ -22,7 +21,6 @@ use super::{DomainMatch, IpMatch};
 /// headers bounded.
 pub(crate) const MAX_SNIFF_BUFFER: usize = 64 * 1024;
 const READ_CHUNK: usize = 4096;
-const FIRST_BYTE_WAIT: Duration = Duration::from_secs(1);
 const SNIFF_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,9 +68,20 @@ pub struct SniffTarget<'a> {
     pub dst_port: u16,
     pub dns_mode: &'a mut Option<DnsMode>,
     pub sniff_host: &'a mut Option<Host>,
+    pub module_name: &'a mut ModuleName,
 }
 
 impl SniffTarget<'_> {
+    fn wants_module_name(&self, kind: SnifferKind) -> bool {
+        *self.module_name == ModuleName::Wanted && self.dst_port == kind.default_port()
+    }
+
+    pub(super) fn name_for_modules(&mut self, host: &ValidatedHost) {
+        if *self.module_name != ModuleName::Unread {
+            *self.module_name = ModuleName::Read(Host::from(host.as_str()));
+        }
+    }
+
     fn host_str(&self) -> &str {
         self.host.as_deref().unwrap_or_default()
     }
@@ -132,13 +141,6 @@ impl Configured {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Eligibility {
-    Skip,
-    Standard,
-    Forced,
-}
-
 #[derive(Default)]
 pub(super) struct Policy {
     force_domain: Vec<Arc<dyn DomainMatch>>,
@@ -150,30 +152,23 @@ pub(super) struct Policy {
 }
 
 impl Policy {
-    fn eligibility(&self, target: &SniffTarget<'_>) -> Eligibility {
+    fn sniffs(&self, target: &SniffTarget<'_>) -> bool {
         if let Some(ip) = (*target.dst_ip).map(unmap)
             && self.skip_dst.iter().any(|m| m.matches(ip))
         {
-            return Eligibility::Skip;
+            return false;
         }
         if self
             .skip_src
             .iter()
             .any(|m| m.matches(unmap(target.src_ip)))
         {
-            return Eligibility::Skip;
+            return false;
         }
         let host = target.host_str();
-        if self.force_domain.iter().any(|m| m.matches(host)) {
-            return Eligibility::Forced;
-        }
-        if (host.is_empty() && self.parse_pure_ip)
+        self.force_domain.iter().any(|m| m.matches(host))
+            || (host.is_empty() && self.parse_pure_ip)
             || (*target.dns_mode == Some(DnsMode::RedirHost) && self.force_dns_mapping)
-        {
-            Eligibility::Standard
-        } else {
-            Eligibility::Skip
-        }
     }
 
     pub(super) fn is_skipped_domain(&self, host: &ValidatedHost) -> bool {
@@ -257,6 +252,11 @@ pub(super) fn is_domain_name(s: &str) -> bool {
     last != b'-' && part_len <= 63 && non_numeric
 }
 
+const MODULE_SNIFFERS: [(SnifferKind, &dyn DataSniffer); 2] = [
+    (SnifferKind::Tls, &TlsSniffer),
+    (SnifferKind::Http, &HttpSniffer),
+];
+
 struct Candidate<'a> {
     sniffer: &'a dyn DataSniffer,
     override_dest: DestOverride,
@@ -264,14 +264,69 @@ struct Candidate<'a> {
     want: usize,
 }
 
-pub(crate) struct QuicPlan {
-    policy: Arc<Policy>,
-    override_dest: DestOverride,
+type Found = Result<(ValidatedHost, DestOverride), SniffError>;
+
+/// One side's candidates, and its own result of a read it may share.
+#[derive(Default)]
+struct Reading<'a> {
+    candidates: Vec<Candidate<'a>>,
+    found: Option<Found>,
 }
 
+impl Reading<'_> {
+    /// The shortest buffer it can do more with.
+    fn parse(&mut self, data: &[u8]) -> Option<usize> {
+        if self.candidates.is_empty() {
+            return None;
+        }
+        let mut found = None;
+        let mut next_want = usize::MAX;
+        self.candidates.retain_mut(|current| {
+            if found.is_some() {
+                return false;
+            }
+            if current.want <= data.len() {
+                match current.sniffer.sniff(data) {
+                    Ok(host) => {
+                        if let Some(host) = ValidatedHost::parse(host) {
+                            found = Some((host, current.override_dest));
+                        }
+                        return false;
+                    }
+                    // Only a request beyond this snapshot can make progress.
+                    Err(SniffError::NeedAtLeast(length)) if length > data.len() => {
+                        current.want = length;
+                    }
+                    Err(_) => return false,
+                }
+            }
+            next_want = next_want.min(current.want);
+            true
+        });
+        if found.is_none() && !self.candidates.is_empty() {
+            return Some(next_want);
+        }
+        self.candidates.clear();
+        self.found = Some(found.ok_or(SniffError::AllFailed));
+        None
+    }
+
+    /// `None` if it had no candidates.
+    fn finish(self, read: Result<(), SniffError>) -> Option<Found> {
+        let failed = read.err().filter(|_| !self.candidates.is_empty());
+        self.found.or(failed.map(Err))
+    }
+}
+
+pub(crate) struct QuicPlan(QuicConfigured);
+
 impl QuicPlan {
+    pub(crate) fn is_for_modules_alone(&self) -> bool {
+        self.0.is_none()
+    }
+
     pub(crate) fn into_sniffer(self) -> Box<QuicSniffer> {
-        Box::new(QuicSniffer::new(self.policy, self.override_dest))
+        Box::new(QuicSniffer::new(self.0))
     }
 }
 
@@ -279,7 +334,6 @@ pub struct Dispatcher {
     enable: bool,
     sniffers: Vec<Configured>,
     policy: Arc<Policy>,
-    skip_list: Mutex<SkipList>,
 }
 
 impl Dispatcher {
@@ -321,7 +375,6 @@ impl Dispatcher {
                 force_dns_mapping: config.force_dns_mapping,
                 parse_pure_ip: config.parse_pure_ip,
             }),
-            skip_list: Mutex::new(SkipList::default()),
         }
     }
 
@@ -332,7 +385,7 @@ impl Dispatcher {
     fn tcp_candidates(&self, dst_port: u16) -> impl Iterator<Item = Candidate<'_>> {
         self.sniffers
             .iter()
-            .filter(move |c| c.supports_port(dst_port))
+            .filter(move |c| self.enable && c.supports_port(dst_port))
             .filter_map(|c| match &c.transport {
                 Transport::Stream(sniffer) => Some(Candidate {
                     sniffer: sniffer.as_ref(),
@@ -352,121 +405,89 @@ impl Dispatcher {
         head: &mut Vec<u8>,
         target: &mut SniffTarget<'_>,
     ) -> bool {
-        if self.tcp_candidates(target.dst_port).next().is_none() {
+        let mut own = Reading::default();
+        if self.tcp_candidates(target.dst_port).next().is_some() && self.policy.sniffs(target) {
+            own.candidates.extend(self.tcp_candidates(target.dst_port));
+        }
+        let mut modules = Reading::default();
+        let wanted = MODULE_SNIFFERS
+            .into_iter()
+            .filter(|(kind, _)| target.wants_module_name(*kind));
+        modules
+            .candidates
+            .extend(wanted.map(|(_, sniffer)| Candidate {
+                sniffer,
+                override_dest: DestOverride::KeepOriginal,
+                want: 1,
+            }));
+        if own.candidates.is_empty() && modules.candidates.is_empty() {
             return false;
         }
-        let force = match self.policy.eligibility(target) {
-            Eligibility::Skip => return false,
-            Eligibility::Standard => false,
-            Eligibility::Forced => true,
-        };
 
-        let dst: SkipKey = (*target.dst_ip, target.dst_port);
-        if !force
-            && self
-                .skip_list()
-                .get(&dst)
-                .is_some_and(|failures| failures > FAILURES_BEFORE_SKIP)
-        {
-            tracing::debug!(?dst, "[Sniffer] skip sniffing due to multiple failures");
-            return false;
-        }
+        let mut readings = [own, modules];
+        let read = self.sniff_domain(stream, head, &mut readings).await;
+        let [own, modules] = readings;
 
-        let candidates = self.tcp_candidates(target.dst_port).collect();
-        let (host, override_dest) = match self.sniff_domain(stream, head, candidates).await {
-            Ok(found) => found,
-            Err(err) => {
-                // Says nothing of what the address serves, as a browser's speculative connection.
-                if !force && err != SniffError::Closed {
-                    self.skip_list().record_failure(dst);
-                }
-                tracing::debug!(?dst, %err, "[Sniffer] all sniffing failed");
-                return false;
+        let named = match own.finish(read) {
+            Some(Ok((host, _))) if self.policy.is_skipped_domain(&host) => {
+                tracing::debug!(host = host.as_str(), "[Sniffer] skip sni");
+                false
             }
+            Some(Ok((host, override_dest))) => {
+                replace_domain(target, &host, override_dest);
+                true
+            }
+            Some(Err(err)) => {
+                let (ip, port) = (*target.dst_ip, target.dst_port);
+                tracing::debug!(?ip, port, %err, "[Sniffer] all sniffing failed");
+                false
+            }
+            None => false,
         };
-
-        if self.policy.is_skipped_domain(&host) {
-            tracing::debug!(host = host.as_str(), "[Sniffer] skip sni");
-            return false;
+        match modules.finish(read) {
+            Some(Ok((host, _))) if !named => target.name_for_modules(&host),
+            Some(Err(_)) => *target.module_name = ModuleName::Missing,
+            _ => {}
         }
-
-        self.skip_list().delete(&dst);
-        replace_domain(target, &host, override_dest);
-        true
+        named
     }
 
     /// Evaluates sniffing policy and port eligibility outside NAT locks; call
     /// [`QuicPlan::into_sniffer`] only for the winning `Vacant` flow without re-invoking matchers.
     pub(crate) fn plan_udp(&self, target: &SniffTarget<'_>) -> Option<QuicPlan> {
-        let quic = self
+        let configured = self
             .sniffers
             .iter()
-            .find(|c| matches!(c.transport, Transport::Quic) && c.supports_port(target.dst_port))?;
-        if self.policy.eligibility(target) == Eligibility::Skip {
-            return None;
-        }
-        Some(QuicPlan {
-            policy: self.policy.clone(),
-            override_dest: quic.override_dest,
-        })
-    }
-
-    fn skip_list(&self) -> std::sync::MutexGuard<'_, SkipList> {
-        lock(&self.skip_list)
+            .filter(|_| self.enable)
+            .find(|c| matches!(c.transport, Transport::Quic) && c.supports_port(target.dst_port))
+            .filter(|_| self.policy.sniffs(target))
+            .map(|quic| (self.policy.clone(), quic.override_dest));
+        (configured.is_some() || target.wants_module_name(SnifferKind::Quic))
+            .then_some(QuicPlan(configured))
     }
 
     async fn sniff_domain<S: AsyncRead + Unpin>(
         &self,
         stream: &mut S,
         head: &mut Vec<u8>,
-        mut candidates: Vec<Candidate<'_>>,
-    ) -> Result<(ValidatedHost, DestOverride), SniffError> {
-        if candidates.is_empty() {
-            return Err(SniffError::AllFailed);
-        }
-
-        // Client data may not have arrived yet, so the first byte gets its own
-        // window; the candidates and retries then share a fresh one.
-        peek(stream, head, 1, 1, Instant::now() + FIRST_BYTE_WAIT).await?;
+        readings: &mut [Reading<'_>],
+    ) -> Result<(), SniffError> {
         let deadline = Instant::now() + SNIFF_WAIT;
-        let mut want = head.len();
-        let mut target = head.len();
-        while !candidates.is_empty() {
+        let mut want = 1;
+        let mut target = 1;
+        loop {
             if want > MAX_SNIFF_BUFFER && want > head.len() {
                 return Err(SniffError::BufferFull);
             }
             let open = peek(stream, head, want, target, deadline).await?;
 
             let data = head.as_slice();
-            let mut found = None;
-            let mut next_want = usize::MAX;
-            candidates.retain_mut(|current| {
-                if found.is_some() {
-                    return false;
-                }
-                if current.want <= data.len() {
-                    match current.sniffer.sniff(data) {
-                        Ok(host) => {
-                            if let Some(host) = ValidatedHost::parse(host) {
-                                found = Some((host, current.override_dest));
-                            }
-                            return false;
-                        }
-                        // Only a request beyond this snapshot can make progress.
-                        Err(SniffError::NeedAtLeast(length)) if length > data.len() => {
-                            current.want = length;
-                        }
-                        Err(_) => return false,
-                    }
-                }
-                next_want = next_want.min(current.want);
-                true
-            });
-            if let Some(found) = found {
-                return Ok(found);
-            }
+            let wants = readings.iter_mut().filter_map(|one| one.parse(data));
+            let Some(next_want) = wants.min() else {
+                return Ok(());
+            };
             // What is left needs more, and a stream that ended or failed is not read again.
-            if !open && !candidates.is_empty() {
+            if !open {
                 return Err(SniffError::Read);
             }
             want = next_want;
@@ -475,7 +496,6 @@ impl Dispatcher {
                 .max(data.len().saturating_mul(2))
                 .min(MAX_SNIFF_BUFFER.max(want));
         }
-        Err(SniffError::AllFailed)
     }
 }
 
@@ -518,7 +538,6 @@ async fn peek<S: AsyncRead + Unpin>(
     head.truncate(filled);
     match open {
         Ok(open) if filled >= want => Ok(open),
-        Ok(_) if filled == 0 => Err(SniffError::Closed),
         _ => Err(SniffError::Read),
     }
 }

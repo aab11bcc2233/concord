@@ -12,7 +12,7 @@ use concord_dns::{Hosted, Resolver};
 use concord_rules::{Observed, Undecided};
 use tokio::time::Instant;
 
-use crate::intercept::{FlowName, InterceptFlow};
+use crate::intercept::{FlowName, InterceptFlow, ModuleName};
 use crate::opening::Opening;
 use crate::route::Decision;
 use crate::sniff::SniffTarget;
@@ -49,6 +49,7 @@ pub(crate) struct FlowState {
     pub port: u16,
     pub dns_mode: Option<DnsMode>,
     pub sniff_host: Option<Host>,
+    pub module_name: ModuleName,
     pub special_proxy: Option<Arc<str>>,
     pub special_rules: Option<Arc<str>>,
     pub rematch_name: Option<Arc<str>>,
@@ -95,6 +96,7 @@ impl FlowState {
                 state.host = dialed.clone();
             }
         }
+        state.module_name = flow.module_name.clone();
         state.dst_ip = flow.dst_ip;
         state.port = flow.port;
         state.timing = flow.timing.clone();
@@ -108,6 +110,7 @@ impl FlowState {
         InterceptFlow {
             meta: self.meta.clone(),
             name: FlowName::new(self.host.clone(), self.sniff_host.clone()),
+            module_name: self.module_name.clone(),
             dst_ip: self.dst_ip,
             port: self.port,
             timing: self.timing.clone(),
@@ -136,6 +139,7 @@ impl FlowState {
             port,
             dns_mode: None,
             sniff_host: None,
+            module_name: ModuleName::default(),
             special_proxy,
             special_rules,
             rematch_name: None,
@@ -205,6 +209,7 @@ impl FlowState {
             dst_port: self.port,
             dns_mode: &mut self.dns_mode,
             sniff_host: &mut self.sniff_host,
+            module_name: &mut self.module_name,
         }
     }
 
@@ -212,6 +217,7 @@ impl FlowState {
         RouteState {
             host: self.rule_host().cloned(),
             dialed: self.sniff_host.as_ref().and(self.host.clone()),
+            module_host: self.module_name.host().cloned(),
             ip: self.dst_ip,
             ip_resolved: self.ip_resolved,
             process: self.process.clone(),

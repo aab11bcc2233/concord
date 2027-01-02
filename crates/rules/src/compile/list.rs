@@ -231,10 +231,17 @@ impl ListBuilder {
 pub(super) fn compile_list<D: Borrow<RuleDef>>(
     cx: &mut Cx<'_>,
     defs: impl Iterator<Item = Result<D, CompileError>>,
+    of_modules: usize,
 ) -> Result<Prog, CompileError> {
     let mut list = ListCompiler::new(cx);
-    for def in defs {
-        list.push(cx, def?)?;
+    for (index, def) in defs.enumerate() {
+        let def = def?;
+        if index < of_modules {
+            cx.modules_match_names |= cx.matches_names(&def.borrow().cond);
+        } else if index == of_modules && cx.modules_match_names {
+            list.end_modules(cx)?;
+        }
+        list.push(cx, def)?;
     }
     list.finish(cx)
 }
@@ -313,6 +320,16 @@ impl<D: Borrow<RuleDef>> ListCompiler<D> {
                 .get_or_insert_with(|| OpenRun::new(class, index, cx))
                 .add(def, self.merge_min, section, &self.list.table)?;
         }
+        Ok(())
+    }
+
+    fn end_modules(&mut self, cx: &mut Cx<'_>) -> Result<(), CompileError> {
+        if let Some(run) = self.open.take() {
+            self.list
+                .close(cx, run, self.merge_min, self.section.as_ref())?;
+        }
+        let next = self.list.table.len() as u32;
+        self.list.ops.push(Op::ModulesEnd(next));
         Ok(())
     }
 

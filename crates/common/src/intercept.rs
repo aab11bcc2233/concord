@@ -64,10 +64,29 @@ impl FlowName {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ModuleName {
+    #[default]
+    Unread,
+    Wanted,
+    Missing,
+    Read(Host),
+}
+
+impl ModuleName {
+    pub fn host(&self) -> Option<&Host> {
+        match self {
+            ModuleName::Read(host) => Some(host),
+            ModuleName::Unread | ModuleName::Wanted | ModuleName::Missing => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct InterceptFlow {
     pub meta: FlowMeta,
     pub name: FlowName,
+    pub module_name: ModuleName,
     pub dst_ip: Option<IpAddr>,
     pub port: u16,
     /// The client flow's timing, which the connections dialed for it take as their own.
@@ -88,6 +107,7 @@ impl InterceptFlow {
         InterceptFlow {
             meta,
             name,
+            module_name: ModuleName::default(),
             dst_ip,
             port,
             timing,
@@ -366,6 +386,7 @@ mod tests {
                     dscp: 0,
                 },
                 name: FlowName::Given("example.test".into()),
+                module_name: ModuleName::default(),
                 dst_ip: None,
                 port: 443,
                 timing: ConnTiming::default(),

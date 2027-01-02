@@ -122,6 +122,15 @@ impl Runtime {
         self.refuse_all && kind != InboundKind::Inner
     }
 
+    /// Whether a module's rule could match `flow` by a name it does not have.
+    pub(crate) fn wants_module_name(&self, flow: &FlowState) -> bool {
+        self.program.modules_match_names()
+            && flow.host.is_none()
+            && flow.special_proxy.is_none()
+            && flow.special_rules.is_none()
+            && self.live().mode == TunnelMode::Rule
+    }
+
     pub(crate) fn live(&self) -> LiveOptions {
         **self.live.load()
     }

@@ -233,6 +233,8 @@ impl fmt::Display for RuleDef {
 pub struct RuleLines {
     text: String,
     ends: Vec<usize>,
+    /// How many of the first lines are rules of modules.
+    pub of_modules: usize,
 }
 
 impl RuleLines {
@@ -240,6 +242,7 @@ impl RuleLines {
         RuleLines {
             text: String::with_capacity(bytes),
             ends: Vec::new(),
+            of_modules: 0,
         }
     }
 

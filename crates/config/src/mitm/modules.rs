@@ -407,6 +407,7 @@ impl Modules {
         for line in lines.iter().map(String::as_str).chain(rules.iter()) {
             joined.push(line);
         }
+        joined.of_modules = lines.len();
         joined
     }
 }

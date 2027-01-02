@@ -64,7 +64,9 @@ The control crates take what they need below `api` from the crate that owns it: 
 
 1. An inbound or the TUN stack produces `FlowMeta` and a `BoxStream` and calls `FlowHandler::handle_tcp`.
 2. Pre-handle: fake-ip reverse lookup, hosts; an unmapped fake-ip is dropped.
-3. Sniff: a bounded peek (TLS SNI, HTTP Host); the bytes are kept and replayed with `PeekedStream`.
+3. Sniff: a bounded peek (TLS SNI, HTTP Host); the bytes are kept and replayed with `PeekedStream`. A flow without a
+   name is also read when a module's rule matches by name, in the same peek as the profile's sniffing; that name is
+   seen only by the rules ahead of `Op::ModulesEnd` in the main list.
 4. MITM offer, when an interceptor is installed: it takes the flow, one its rules reject by the server name included, or
    hands it back. One whose client is still silent is dialed meanwhile, unless the rules reject it, and offered again if
    the client speaks before the server (`tunnel/src/tcp/silent.rs`); that dial is then used only if the flow is handed

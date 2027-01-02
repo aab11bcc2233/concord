@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use concord_common::intercept::{FlowName, InterceptFlow, Offer};
+use concord_common::intercept::{FlowName, InterceptFlow, ModuleName, Offer};
 use concord_common::sync::lock;
 use concord_common::{Address, BoxStream, InboundKind};
 use concord_test_support::eventually;
@@ -151,6 +151,21 @@ async fn a_silent_client_is_handed_back_after_300_ms_and_its_server_may_speak_fi
             held >= cap && held <= cap + Duration::from_millis(5),
             "{name}: {held:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_client_already_waited_for_is_handed_back_at_once() {
+    let (_server, rig) = rig(decrypting(json!({}))).await;
+    tokio::time::pause();
+    for name in ["alias.test", "example.test"] {
+        let mut flow = flow(name, 443);
+        flow.module_name = ModuleName::Missing;
+        let started = Instant::now();
+        let (_near, offer) = offer_on(rig.mitm.interceptor(), flow);
+        assert!(matches!(offer.await.unwrap(), Offer::Silent { .. }));
+        let held = started.elapsed();
+        assert!(held <= Duration::from_millis(5), "{name}: {held:?}");
     }
 }
 

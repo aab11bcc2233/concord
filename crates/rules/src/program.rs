@@ -133,6 +133,7 @@ pub struct RouteProgram {
     /// What its own rules read, its sets' aside.
     pub(crate) reads: Reads,
     pub(crate) set_openings: Arc<AtomicU8>,
+    pub(crate) modules_match_names: bool,
     pub(crate) deferred_geo: Box<[GeoFile]>,
     /// The rule scripts by the index `Node::Script` names them with.
     pub(crate) scripts: Box<[Box<str>]>,
@@ -234,6 +235,11 @@ impl RouteProgram {
     /// Whether a rule of its own or of one of its sets reads an HTTP request.
     pub fn reads_http(&self) -> bool {
         self.reads.http || self.classical.iter().any(|set| set.load().reads().http)
+    }
+
+    /// Whether a rule of a module matches by name. A set of any behavior but `ipcidr` may.
+    pub fn modules_match_names(&self) -> bool {
+        self.modules_match_names
     }
 
     /// Whether a rule of its own, or of a set loaded since, asks what a client of `network` opens

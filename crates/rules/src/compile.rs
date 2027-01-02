@@ -96,6 +96,7 @@ struct Cx<'e> {
     scope: ProgramScope<'e>,
     deferred_geo: Vec<GeoFile>,
     scripts: Vec<Box<str>>,
+    modules_match_names: bool,
 }
 
 impl<'e> Cx<'e> {
@@ -112,6 +113,7 @@ impl<'e> Cx<'e> {
             scope: ProgramScope::Main,
             deferred_geo: Vec::new(),
             scripts: Vec::new(),
+            modules_match_names: false,
         }
     }
 
@@ -185,6 +187,27 @@ impl<'e> Cx<'e> {
         Ok(handle.clone())
     }
 
+    fn matches_names(&self, cond: &Cond) -> bool {
+        let mut found = false;
+        cond.walk(&mut |cond| {
+            found |= match cond {
+                Cond::Domain(_)
+                | Cond::DomainSuffix(_)
+                | Cond::DomainKeyword(_)
+                | Cond::DomainWildcard(_)
+                | Cond::DomainRegex(_)
+                | Cond::GeoSite(_) => true,
+                Cond::RuleSet(name) => self
+                    .env
+                    .rule_sets
+                    .get(name)
+                    .is_some_and(|set| set.declared() != Some(Behavior::IpCidr)),
+                _ => false,
+            }
+        });
+        found
+    }
+
     fn intern(&mut self, target: &str) -> Result<u32, CompileError> {
         if let Some(id) = self.target_ids.get(target) {
             return Ok(*id);
@@ -201,7 +224,7 @@ pub(crate) fn compile(
     sub_rules: &IndexMap<String, Vec<RuleDef>>,
     env: &CompileEnv,
 ) -> Result<RouteProgram, CompileError> {
-    compile_from(validated(rules, ProgramScope::Main), sub_rules, env)
+    compile_from(validated(rules, ProgramScope::Main), 0, sub_rules, env)
 }
 
 fn validated<'a>(
@@ -234,11 +257,12 @@ pub(crate) fn compile_lines(
             message: err.to_string(),
         })
     });
-    compile_from(defs, sub_rules, env)
+    compile_from(defs, rules.of_modules, sub_rules, env)
 }
 
 fn compile_from<D: Borrow<RuleDef>>(
     rules: impl Iterator<Item = Result<D, CompileError>>,
+    of_modules: usize,
     sub_rules: &IndexMap<String, Vec<RuleDef>>,
     env: &CompileEnv,
 ) -> Result<RouteProgram, CompileError> {
@@ -267,11 +291,11 @@ fn compile_from<D: Borrow<RuleDef>>(
     }
     cx.empty_sub = sub_rules.len() as u32;
     let mut progs = Vec::with_capacity(sub_rules.len() + 2);
-    progs.push(compile_list(&mut cx, rules)?);
+    progs.push(compile_list(&mut cx, rules, of_modules)?);
     for (name, list) in sub_rules {
         let scope = ProgramScope::SubRule(name);
         cx.scope = scope;
-        progs.push(compile_list(&mut cx, validated(list, scope))?);
+        progs.push(compile_list(&mut cx, validated(list, scope), 0)?);
     }
     progs.push(Default::default());
     let Cx {
@@ -279,6 +303,7 @@ fn compile_from<D: Borrow<RuleDef>>(
         reads,
         deferred_geo,
         scripts,
+        modules_match_names,
         ..
     } = cx;
     let pass_target = targets
@@ -294,6 +319,7 @@ fn compile_from<D: Borrow<RuleDef>>(
         classical: classical.into_boxed_slice(),
         reads,
         set_openings: env.rule_sets.openings.clone(),
+        modules_match_names,
         deferred_geo: deferred_geo.into_boxed_slice(),
         scripts: scripts.into_boxed_slice(),
         url_set: url_slots.build().map_err(|err| CompileError::Invalid {

@@ -137,10 +137,12 @@ pub(crate) struct Names<'a> {
 }
 
 impl<'a> Names<'a> {
-    pub(crate) fn of(state: &'a RouteState) -> Self {
+    /// `for_modules` while the rules of modules are matched.
+    pub(crate) fn of(state: &'a RouteState, for_modules: bool) -> Self {
+        let module_host = state.module_host.as_deref().filter(|_| for_modules);
         let lower = |name: Option<&'a str>| lowercase(name.unwrap_or(""));
         Names {
-            host: lower(state.host.as_deref()),
+            host: lower(state.host.as_deref().or(module_host)),
             dialed: lower(state.dialed.as_deref()),
             http: lower(state.http.as_deref().map(|http| &*http.host)),
         }

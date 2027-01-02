@@ -60,6 +60,16 @@ fn inline(name: &str, text: &str) -> String {
 }
 
 #[test]
+fn the_rules_of_modules_are_told_from_the_profiles() {
+    let two = inline("a", "[Rule]\nDOMAIN,ad.test,REJECT\nDOMAIN,b.test,Nowhere")
+        + &inline("b", "[Rule]\nDOMAIN,c.test,REJECT");
+    let with = profile(&two, BTreeMap::new());
+    assert_eq!((with.rules.of_modules, with.rules.iter().count()), (2, 4));
+    let without = load_str(BASE, &LoadOptions::default()).unwrap();
+    assert_eq!(without.rules.of_modules, 0);
+}
+
+#[test]
 fn a_module_rule_goes_ahead_of_the_profiles_with_its_policy_mapped() {
     let profile = profile(&inline("sample", SAMPLE), BTreeMap::new());
     let rules: Vec<&str> = profile.rules.iter().collect();

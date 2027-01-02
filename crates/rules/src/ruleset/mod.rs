@@ -340,7 +340,7 @@ impl RuleSet {
             ..RouteState::default()
         };
         static EMPTY_URLS: crate::runs::UrlSet = crate::runs::UrlSet::empty();
-        let names = Names::of(&state);
+        let names = Names::of(&state, false);
         let mut ev = Ev::new(
             &flow,
             &state,

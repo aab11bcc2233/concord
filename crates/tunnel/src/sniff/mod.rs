@@ -10,7 +10,6 @@ mod hpack_tables;
 mod http;
 mod quic;
 mod quic_crypto;
-mod skip_list;
 mod tls;
 
 #[cfg(test)]
