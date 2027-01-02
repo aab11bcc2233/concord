@@ -25,7 +25,7 @@ impl HostPin {
 pub(crate) enum Section {
     #[default]
     Off,
-    /// Under whatever CA is loaded, which the host's word on what it trusts does not bind.
+    /// Under whatever CA is loaded, if the host does not say it trusts another.
     Open,
     /// Under the CA of this fingerprint, if the host does not say it trusts another.
     Pinned(Arc<str>),
@@ -147,7 +147,7 @@ impl AuthorityState {
     ) -> Option<&CancellationToken> {
         match section {
             Section::Off => None,
-            Section::Open => Some(&self.leave),
+            Section::Open => host_accepts(host, ca).then_some(&self.leave),
             Section::Pinned(pin) => {
                 (**pin == *ca.fingerprint() && host_accepts(host, ca)).then_some(&self.pinned)
             }

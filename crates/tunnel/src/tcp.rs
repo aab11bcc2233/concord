@@ -351,13 +351,14 @@ async fn dial_reading_first_bytes(
 ) -> Result<Dialed, FailedDial> {
     let live = runtime.live();
     let waits = !is_mail_port(flow.port);
-    // Only a read of the client, by the sniffer or the interceptor, takes time before this.
-    let read_before = Instant::now() >= until;
+    let mut read_before = false;
     let mut opening = None;
     let mut first = Vec::new();
     if runtime.program.reads_protocol(Network::Tcp) {
-        flow.protocol = opening::of_stream(head);
+        flow.protocol = opening::of_stream(head, &mut 0);
         if head.is_empty() && waits {
+            // Only a read of the client, by the sniffer or the interceptor, takes time before this.
+            read_before = Instant::now() >= until;
             opening = Some(Arc::<Opening>::default());
             flow.opening.clone_from(&opening);
         }
@@ -426,10 +427,11 @@ async fn read_first_bytes(
     opening: Option<&Opening>,
 ) {
     head.reserve_exact(FIRST_BYTES_MAX);
+    let mut passed = 0;
     let read = async {
         loop {
             let more = matches!(stream.read_buf(head).await, Ok(1..));
-            let told = opening.and_then(|_| opening::of_stream(head));
+            let told = opening.and_then(|_| opening::of_stream(head, &mut passed));
             if opening.is_none() || told.is_some() || !more || head.len() >= MAX_SNIFF_BUFFER {
                 return told;
             }

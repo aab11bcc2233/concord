@@ -45,6 +45,8 @@ const HEAD_WAIT: Duration = Duration::from_secs(10);
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) const ACCEPT_TIMEOUT: Duration = Duration::from_secs(15);
 const QUIC_CACHE_SIZE: usize = 4096;
+/// Stands in the log for every connection without a name, or each address would have its line.
+const UNNAMED: &str = "a connection to an address alone";
 const HTTP_METHODS: [&[u8]; 8] = [
     b"GET ",
     b"POST ",
@@ -232,7 +234,7 @@ impl Core {
             return Ok(false);
         }
         if self.shared.pressure.level() >= PRESSURE_RELAY {
-            return left(self.tell_listed(flow, Undecrypted::Pressure));
+            return left(self.tell_unread(flow, Undecrypted::Pressure));
         }
         let hosts = &self.config.hosts;
         let port = flow.port;
@@ -241,7 +243,7 @@ impl Core {
             return Ok(true);
         }
         if port == HTTPS_PORT && !self.has_authority() {
-            return left(self.tell_listed(flow, Undecrypted::Untrusted));
+            return left(self.tell_unread(flow, Undecrypted::Untrusted));
         }
         if !domain.is_empty() {
             let listed = self.lists(flow);
@@ -344,6 +346,24 @@ impl Core {
 
     fn tell_listed(&self, flow: &InterceptFlow, why: Undecrypted) -> Option<Undecrypted> {
         (self.config.decrypt_tls && self.lists(flow)).then(|| self.tell(why, flow.domain(), None))
+    }
+
+    fn tell_unread(&self, flow: &InterceptFlow, why: Undecrypted) -> Option<Undecrypted> {
+        if !self.config.decrypt_tls {
+            return None;
+        }
+        if !flow.domain().is_empty() {
+            return self.tell_listed(flow, why);
+        }
+        let hosts = &self.config.hosts;
+        if flow.port != HTTPS_PORT || !hosts.includes_port(HTTPS_PORT) {
+            return None;
+        }
+        self.tell(why, UNNAMED, None);
+        let ip = flow.dst_ip?;
+        hosts
+            .matches(fmt_ip(ip, &mut [0u8; 45]), flow.port)
+            .then_some(why)
     }
 
     fn tell_unlisted(&self, flow: &InterceptFlow, sent: &str) -> Option<Undecrypted> {

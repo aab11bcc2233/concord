@@ -29,12 +29,12 @@ impl Opening {
     }
 }
 
-/// `None` while `data` is too short to tell.
-pub(crate) fn of_stream(data: &[u8]) -> Option<FlowProtocol> {
+/// `None` while `data` is too short to tell. `passed` is as [`opens_http`] has it.
+pub(crate) fn of_stream(data: &[u8], passed: &mut usize) -> Option<FlowProtocol> {
     if opens_tls(data)? {
         return Some(FlowProtocol::Https);
     }
-    Some(if opens_http(data)? {
+    Some(if opens_http(data, passed)? {
         FlowProtocol::Http
     } else {
         FlowProtocol::Other

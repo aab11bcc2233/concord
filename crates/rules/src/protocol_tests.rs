@@ -152,4 +152,9 @@ fn only_a_rule_on_what_a_client_opens_with_has_its_network_read() {
     let loaded = RuleSet::from_entries(Behavior::Classical, ["PROTOCOL,HTTP"], &kit.env(8));
     assert!(set.store(loaded.set));
     assert_eq!(reads(&program), [true, false]);
+    let other = kit.compile(&["DOMAIN,a.test,A", "MATCH,B"], 8);
+    assert_eq!(reads(&other), [false, false], "a set it does not use");
+    let plain = RuleSet::from_entries(Behavior::Classical, ["DOMAIN,a.test"], &kit.env(8));
+    assert!(set.store(plain.set));
+    assert_eq!(reads(&program), [false, false], "the set dropped its rule");
 }

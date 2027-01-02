@@ -73,24 +73,35 @@ fn is_method_prefix(prefix: &[u8]) -> bool {
     })
 }
 
-/// Whether `data` opens an HTTP connection, `None` while it is too short to tell.
-pub(crate) fn opens_http(data: &[u8]) -> Option<bool> {
+/// Whether `data` opens HTTP, `None` while too short to tell; `passed` keeps how far it got.
+pub(crate) fn opens_http(data: &[u8], passed: &mut usize) -> Option<bool> {
     let preface = data.get(..H2_CLIENT_PREFACE.len()).unwrap_or(data);
     if H2_CLIENT_PREFACE.starts_with(preface) {
         return (preface.len() == H2_CLIENT_PREFACE.len()).then_some(true);
     }
-    let mut parts = data.splitn(3, |byte| *byte == b' ');
-    let method = parts.next()?;
-    let target = parts.next().unwrap_or_default();
-    let version = parts.next();
-    let version = version.map(|version| version.get(..H1_VERSION.len()).unwrap_or(version));
-    if !is_token(method)
-        || target.iter().any(|byte| *byte <= b' ' || *byte == 0x7f)
-        || version.is_some_and(|version| target.is_empty() || !H1_VERSION.starts_with(version))
-    {
+    if *passed == 0 {
+        let method = data.split(|byte| *byte == b' ').next()?;
+        if !is_token(method) {
+            return Some(false);
+        }
+        if method.len() == data.len() {
+            return None;
+        }
+        *passed = method.len() + 1;
+    }
+    let ends = |byte: &u8| *byte <= b' ' || *byte == 0x7f;
+    let unread = data.get(*passed..)?;
+    *passed += unread.iter().position(ends).unwrap_or(unread.len());
+    let (before, rest) = data.split_at_checked(*passed)?;
+    let version = match rest.split_first()? {
+        (b' ', version) if !before.ends_with(b" ") => version,
+        _ => return Some(false),
+    };
+    let version = version.get(..H1_VERSION.len()).unwrap_or(version);
+    if !H1_VERSION.starts_with(version) {
         return Some(false);
     }
-    (version == Some(H1_VERSION)).then_some(true)
+    (version == H1_VERSION).then_some(true)
 }
 
 fn leading_char(data: &[u8]) -> Option<(char, usize)> {

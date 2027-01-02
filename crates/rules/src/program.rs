@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use arc_swap::ArcSwapOption;
@@ -128,11 +128,10 @@ pub struct RouteProgram {
     pub(crate) sub_rule_names: Box<[Box<str>]>,
     pub(crate) targets: Box<[Box<str>]>,
     /// The rule sets that are or may turn out classical, once each: only their contents can
-    /// ask for the HTTP request.
+    /// ask for the HTTP request or for what a client opens with.
     pub(crate) classical: Box<[Arc<RuleSetHandle>]>,
     /// What its own rules read, its sets' aside.
     pub(crate) reads: Reads,
-    pub(crate) set_openings: Arc<AtomicU8>,
     pub(crate) modules_match_names: bool,
     pub(crate) deferred_geo: Box<[GeoFile]>,
     /// The rule scripts by the index `Node::Script` names them with.
@@ -242,11 +241,10 @@ impl RouteProgram {
         self.modules_match_names
     }
 
-    /// Whether a rule of its own, or of a set loaded since, asks what a client of `network` opens
-    /// with.
+    /// Whether a rule of its own or of one of its sets asks what a client of `network` opens with.
     pub fn reads_protocol(&self, network: Network) -> bool {
-        let read = self.reads.opening | self.set_openings.load(Ordering::Relaxed);
-        read & network_bit(network) != 0
+        let asks = |reads: Reads| reads.opening & network_bit(network) != 0;
+        asks(self.reads) || self.classical.iter().any(|set| asks(set.load().reads()))
     }
 
     pub fn rule_at(&self, rule: RuleRef) -> RuleInfo<'_> {

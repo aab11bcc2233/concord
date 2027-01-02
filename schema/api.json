@@ -2145,7 +2145,7 @@
             "string",
             "null"
           ],
-          "description": "The fingerprint of the CA the host has just found the device trusting, empty when it\ntrusts none. While the profile pins a `ca-fingerprint`, TLS is decrypted only when\nthis agrees with it. Absent leaves the profile's choice alone."
+          "description": "The fingerprint of the CA the host has just found the device trusting, empty when it\ntrusts none. TLS is decrypted only under this CA, also where the profile pins no\n`ca-fingerprint`. Absent leaves the profile's choice alone."
         },
         "memoryWatchdog": {
           "type": [
@@ -2320,7 +2320,7 @@
           "description": "As `Options.mitmTrustedCa`."
         }
       },
-      "description": "What a replay takes from the platform at this start. Nothing here is saved: an absent or\nempty value leaves the controller closed, the loopback credential cleared and no CA\ntrusted, whatever an earlier apply or replay gave. The controller's address and origins are\nfor a host that has saved nothing yet and starts from its legacy setup; a saved apply\nkeeps its own."
+      "description": "What a replay takes from the platform at this start. Nothing here is saved: an absent or\nempty value leaves the controller closed and the loopback credential cleared, whatever an\nearlier apply or replay gave. The controller's address and origins are for a host that has\nsaved nothing yet and starts from its legacy setup; a saved apply keeps its own."
     },
     "LegacySetup": {
       "type": "object",

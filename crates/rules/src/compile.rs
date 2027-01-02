@@ -318,7 +318,6 @@ fn compile_from<D: Borrow<RuleDef>>(
         targets: targets.into_boxed_slice(),
         classical: classical.into_boxed_slice(),
         reads,
-        set_openings: env.rule_sets.openings.clone(),
         modules_match_names,
         deferred_geo: deferred_geo.into_boxed_slice(),
         scripts: scripts.into_boxed_slice(),

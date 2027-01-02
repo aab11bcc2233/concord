@@ -828,6 +828,8 @@ mod tests {
         assert!(!unread(&authority), "the read was dropped as stale");
         assert!(authority.authorize(&Section::Open).is_none());
         authority.put_in_force(None, Some(Section::Open), None);
+        assert!(authority.authorize(&Section::Open).is_none());
+        authority.set_host(HostPin::new(None));
         assert!(authority.authorize(&Section::Open).is_some());
     }
 

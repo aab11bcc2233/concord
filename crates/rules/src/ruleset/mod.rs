@@ -7,7 +7,7 @@ mod mapped;
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arc_swap::{ArcSwap, Guard};
@@ -368,18 +368,16 @@ pub struct RuleSetHandle {
     declared: Option<Behavior>,
     set: ArcSwap<RuleSet>,
     used_for_ip: AtomicBool,
-    openings: Arc<AtomicU8>,
 }
 
 impl RuleSetHandle {
-    fn new(name: &str, declared: Option<Behavior>, openings: Arc<AtomicU8>) -> Self {
+    fn new(name: &str, declared: Option<Behavior>) -> Self {
         let empty = RuleSet::empty(declared.unwrap_or(Behavior::Classical));
         RuleSetHandle {
             name: name.into(),
             declared,
             set: ArcSwap::from_pointee(empty),
             used_for_ip: AtomicBool::new(false),
-            openings,
         }
     }
 
@@ -408,7 +406,7 @@ impl RuleSetHandle {
         if other.declared != self.declared {
             return false;
         }
-        self.publish(other.set.load_full());
+        self.set.store(other.set.load_full());
         true
     }
 
@@ -420,14 +418,8 @@ impl RuleSetHandle {
         {
             return false;
         }
-        self.publish(Arc::new(set));
+        self.set.store(Arc::new(set));
         true
-    }
-
-    fn publish(&self, set: Arc<RuleSet>) {
-        self.openings
-            .fetch_or(set.reads().opening, Ordering::Relaxed);
-        self.set.store(set);
     }
 
     pub fn count(&self) -> usize {
@@ -446,8 +438,6 @@ impl RuleSetHandle {
 #[derive(Default)]
 pub struct RuleSetStore {
     handles: Mutex<HashMap<String, Arc<RuleSetHandle>>>,
-    /// The [`Reads::opening`] of every set loaded so far, so that a connection asks one place.
-    pub(crate) openings: Arc<AtomicU8>,
 }
 
 impl RuleSetStore {
@@ -464,7 +454,7 @@ impl RuleSetStore {
         let behavior = behavior.into();
         self.lock()
             .entry(name.to_string())
-            .or_insert_with(|| Arc::new(RuleSetHandle::new(name, behavior, self.openings.clone())))
+            .or_insert_with(|| Arc::new(RuleSetHandle::new(name, behavior)))
             .clone()
     }
 

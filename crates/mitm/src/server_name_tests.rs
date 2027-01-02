@@ -11,6 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
 use crate::engine_tests::{api_or_echo, declined, hello, offer_watched, waiting_after};
+use crate::limits::PRESSURE_RELAY;
 use crate::testing::{
     Client, Diagnostics, Rig, TestServer, decrypting, flow, flow_of, offer_on, rig_for,
     rig_without_ca, start_server,
@@ -226,6 +227,28 @@ async fn a_server_that_speaks_first_is_logged_once_for_its_host() {
     }
     let line = "greets.test is not decrypted: its server spoke before its client";
     assert_eq!(said.text().matches(line).count(), 1);
+}
+
+#[tokio::test]
+async fn connections_without_a_name_share_one_line_for_each_reason() {
+    let said = Diagnostics::default();
+    let _guard = tracing::subscriber::set_default(said.clone());
+    let server = start_server(true, &["http/1.1"], api_or_echo()).await;
+    let rig = rig_without_ca(&server, None);
+    let lines = || {
+        for host in 1..=3 {
+            let flow = flow(&format!("203.0.113.{host}"), 443);
+            assert!(!rig.mitm.engine().unwrap().core.match_tcp(&flow));
+        }
+        let said = said.text();
+        said.matches("an address alone is not decrypted").count()
+    };
+    rig.config(decrypting(json!({"decrypt-tls": false}))).await;
+    assert_eq!(lines(), 0);
+    rig.config(decrypting(json!({}))).await;
+    assert_eq!(lines(), 1, "there is no CA");
+    rig.mitm.set_pressure(PRESSURE_RELAY);
+    assert_eq!(lines(), 2, "memory is short");
 }
 
 #[tokio::test]

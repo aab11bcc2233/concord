@@ -128,6 +128,7 @@ enum Transport {
 }
 
 struct Configured {
+    kind: SnifferKind,
     ports: Vec<(u16, u16)>,
     override_dest: DestOverride,
     transport: Transport,
@@ -258,63 +259,65 @@ const MODULE_SNIFFERS: [(SnifferKind, &dyn DataSniffer); 2] = [
 ];
 
 struct Candidate<'a> {
+    kind: SnifferKind,
     sniffer: &'a dyn DataSniffer,
-    override_dest: DestOverride,
+    /// What the profile does with the name, `None` when only modules read it.
+    own: Option<DestOverride>,
+    modules: bool,
     /// The shortest buffer another parse can do more with.
     want: usize,
 }
 
-type Found = Result<(ValidatedHost, DestOverride), SniffError>;
-
-/// One side's candidates, and its own result of a read it may share.
+/// A read the profile and modules share, with a result for each.
 #[derive(Default)]
 struct Reading<'a> {
     candidates: Vec<Candidate<'a>>,
-    found: Option<Found>,
+    own: Option<(ValidatedHost, DestOverride)>,
+    modules: Option<ValidatedHost>,
 }
 
 impl Reading<'_> {
     /// The shortest buffer it can do more with.
     fn parse(&mut self, data: &[u8]) -> Option<usize> {
-        if self.candidates.is_empty() {
-            return None;
-        }
-        let mut found = None;
-        let mut next_want = usize::MAX;
-        self.candidates.retain_mut(|current| {
-            if found.is_some() {
+        let Reading {
+            candidates,
+            own,
+            modules,
+        } = self;
+        let wanted = |one: &Candidate<'_>, own: bool, modules: bool| {
+            one.own.is_some() && !own || one.modules && !modules
+        };
+        candidates.retain_mut(|current| {
+            if !wanted(current, own.is_some(), modules.is_some()) {
                 return false;
             }
-            if current.want <= data.len() {
-                match current.sniffer.sniff(data) {
-                    Ok(host) => {
-                        if let Some(host) = ValidatedHost::parse(host) {
-                            found = Some((host, current.override_dest));
-                        }
-                        return false;
-                    }
-                    // Only a request beyond this snapshot can make progress.
-                    Err(SniffError::NeedAtLeast(length)) if length > data.len() => {
-                        current.want = length;
-                    }
-                    Err(_) => return false,
-                }
+            if current.want > data.len() {
+                return true;
             }
-            next_want = next_want.min(current.want);
-            true
+            match current.sniffer.sniff(data) {
+                Ok(host) => {
+                    if let Some(host) = ValidatedHost::parse(host) {
+                        if let Some(override_dest) = current.own {
+                            if current.modules {
+                                modules.get_or_insert_with(|| host.clone());
+                            }
+                            own.get_or_insert((host, override_dest));
+                        } else {
+                            modules.get_or_insert(host);
+                        }
+                    }
+                    false
+                }
+                // Only a request beyond this snapshot can make progress.
+                Err(SniffError::NeedAtLeast(length)) if length > data.len() => {
+                    current.want = length;
+                    true
+                }
+                Err(_) => false,
+            }
         });
-        if found.is_none() && !self.candidates.is_empty() {
-            return Some(next_want);
-        }
-        self.candidates.clear();
-        self.found = Some(found.ok_or(SniffError::AllFailed));
-        None
-    }
-
-    /// `None` if it had no candidates.
-    fn finish(self, read: Result<(), SniffError>) -> Option<Found> {
-        let failed = read.err().filter(|_| !self.candidates.is_empty());
-        self.found.or(failed.map(Err))
+        candidates.retain(|one| wanted(one, own.is_some(), modules.is_some()));
+        candidates.iter().map(|one| one.want).min()
     }
 }
 
@@ -358,6 +361,7 @@ impl Dispatcher {
                 SnifferKind::Quic => Transport::Quic,
             };
             sniffers.push(Configured {
+                kind,
                 ports,
                 override_dest: DestOverride::from_bool(entry.override_dest),
                 transport,
@@ -388,8 +392,10 @@ impl Dispatcher {
             .filter(move |c| self.enable && c.supports_port(dst_port))
             .filter_map(|c| match &c.transport {
                 Transport::Stream(sniffer) => Some(Candidate {
+                    kind: c.kind,
                     sniffer: sniffer.as_ref(),
-                    override_dest: c.override_dest,
+                    own: Some(c.override_dest),
+                    modules: false,
                     want: 1,
                 }),
                 Transport::Quic => None,
@@ -405,48 +411,53 @@ impl Dispatcher {
         head: &mut Vec<u8>,
         target: &mut SniffTarget<'_>,
     ) -> bool {
-        let mut own = Reading::default();
-        if self.tcp_candidates(target.dst_port).next().is_some() && self.policy.sniffs(target) {
-            own.candidates.extend(self.tcp_candidates(target.dst_port));
+        let port = target.dst_port;
+        let mut reading = Reading::default();
+        if self.tcp_candidates(port).next().is_some() && self.policy.sniffs(target) {
+            reading.candidates.extend(self.tcp_candidates(port));
         }
-        let mut modules = Reading::default();
-        let wanted = MODULE_SNIFFERS
+        let for_profile = !reading.candidates.is_empty();
+        let for_modules = MODULE_SNIFFERS
             .into_iter()
-            .filter(|(kind, _)| target.wants_module_name(*kind));
-        modules
-            .candidates
-            .extend(wanted.map(|(_, sniffer)| Candidate {
-                sniffer,
-                override_dest: DestOverride::KeepOriginal,
-                want: 1,
-            }));
-        if own.candidates.is_empty() && modules.candidates.is_empty() {
+            .find(|(kind, _)| target.wants_module_name(*kind));
+        if let Some((kind, sniffer)) = for_modules {
+            match reading.candidates.iter_mut().find(|own| own.kind == kind) {
+                Some(own) => own.modules = true,
+                None => reading.candidates.push(Candidate {
+                    kind,
+                    sniffer,
+                    own: None,
+                    modules: true,
+                    want: 1,
+                }),
+            }
+        }
+        if reading.candidates.is_empty() {
             return false;
         }
 
-        let mut readings = [own, modules];
-        let read = self.sniff_domain(stream, head, &mut readings).await;
-        let [own, modules] = readings;
+        let read = self.sniff_domain(stream, head, &mut reading).await;
 
-        let named = match own.finish(read) {
-            Some(Ok((host, _))) if self.policy.is_skipped_domain(&host) => {
+        let named = match reading.own {
+            Some((host, _)) if self.policy.is_skipped_domain(&host) => {
                 tracing::debug!(host = host.as_str(), "[Sniffer] skip sni");
                 false
             }
-            Some(Ok((host, override_dest))) => {
+            Some((host, override_dest)) => {
                 replace_domain(target, &host, override_dest);
                 true
             }
-            Some(Err(err)) => {
+            None if for_profile => {
+                let err = read.err().unwrap_or(SniffError::AllFailed);
                 let (ip, port) = (*target.dst_ip, target.dst_port);
                 tracing::debug!(?ip, port, %err, "[Sniffer] all sniffing failed");
                 false
             }
             None => false,
         };
-        match modules.finish(read) {
-            Some(Ok((host, _))) if !named => target.name_for_modules(&host),
-            Some(Err(_)) => *target.module_name = ModuleName::Missing,
+        match reading.modules {
+            Some(host) if !named => target.name_for_modules(&host),
+            None if for_modules.is_some() => *target.module_name = ModuleName::Missing,
             _ => {}
         }
         named
@@ -470,7 +481,7 @@ impl Dispatcher {
         &self,
         stream: &mut S,
         head: &mut Vec<u8>,
-        readings: &mut [Reading<'_>],
+        reading: &mut Reading<'_>,
     ) -> Result<(), SniffError> {
         let deadline = Instant::now() + SNIFF_WAIT;
         let mut want = 1;
@@ -482,8 +493,7 @@ impl Dispatcher {
             let open = peek(stream, head, want, target, deadline).await?;
 
             let data = head.as_slice();
-            let wants = readings.iter_mut().filter_map(|one| one.parse(data));
-            let Some(next_want) = wants.min() else {
+            let Some(next_want) = reading.parse(data) else {
                 return Ok(());
             };
             // What is left needs more, and a stream that ended or failed is not read again.

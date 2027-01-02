@@ -4,7 +4,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use concord_common::sync::lock;
-use tokio::time::{Instant, Sleep, sleep};
+use tokio::time::{Instant, Sleep, sleep_until};
 
 /// `net.utun.max_pending_input`.
 const LIMIT: i64 = 512;
@@ -25,6 +25,7 @@ struct State {
     /// The interface's own count when `sent` was 0.
     base: i64,
     taken: i64,
+    sampled: Option<Instant>,
     idle: u32,
     probe_end: i64,
     wait: Option<Pin<Box<Sleep>>>,
@@ -32,10 +33,13 @@ struct State {
 
 impl State {
     fn room(&mut self, wanted: i64, count: impl FnOnce() -> Option<i64>) -> i64 {
-        if self.sent - self.taken + wanted > HIGH_WATER {
+        if self.sent - self.taken + wanted > HIGH_WATER
+            && self.sampled.is_none_or(|at| at.elapsed() >= POLL)
+        {
             let Some(count) = count() else {
                 return wanted;
             };
+            self.sampled = Some(Instant::now());
             let taken = count - self.base;
             if taken == self.taken {
                 self.idle += 1;
@@ -61,6 +65,7 @@ impl State {
     fn refused(&mut self, count: i64) {
         self.taken = self.sent - (LIMIT + 1);
         self.base = count - self.taken;
+        self.sampled = Some(Instant::now());
         self.idle = 0;
         self.probe_end = 0;
     }
@@ -74,6 +79,7 @@ impl Gate {
                 sent: 0,
                 base: taken as i64,
                 taken: 0,
+                sampled: None,
                 idle: 0,
                 probe_end: 0,
                 wait: None,
@@ -96,8 +102,11 @@ impl Gate {
         if room > 0 || wanted == 0 {
             return Poll::Ready(room as usize);
         }
-        let wait = state.wait.get_or_insert_with(|| Box::pin(sleep(POLL)));
-        wait.as_mut().reset(Instant::now() + POLL);
+        let next = state.sampled.unwrap_or_else(Instant::now) + POLL;
+        let wait = state
+            .wait
+            .get_or_insert_with(|| Box::pin(sleep_until(next)));
+        wait.as_mut().reset(next);
         if wait.as_mut().poll(cx).is_ready() {
             cx.waker().wake_by_ref();
         }
@@ -124,42 +133,54 @@ mod tests {
             sent: HIGH_WATER,
             base: 100,
             taken: 0,
+            sampled: None,
             idle: 0,
             probe_end: 0,
             wait: None,
         }
     }
 
-    #[test]
-    fn a_full_queue_takes_packets_only_as_the_interface_drains_it() {
-        let mut state = full();
-        assert_eq!(state.room(64, || Some(100)), 0);
-        assert_eq!(state.room(64, || Some(110)), 10);
-
-        state.refused(110);
-        assert_eq!(state.room(64, || Some(110)), 0);
-        assert_eq!(state.room(64, || Some(110 + LIMIT + 1)), 64);
+    async fn look(state: &mut State, wanted: i64, count: i64) -> i64 {
+        tokio::time::advance(POLL).await;
+        state.room(wanted, || Some(count))
     }
 
-    #[test]
-    fn a_queue_that_stays_full_is_probed_up_to_the_limit() {
+    #[tokio::test(start_paused = true)]
+    async fn a_full_queue_takes_packets_only_as_the_interface_drains_it() {
         let mut state = full();
-        let rooms = (0..PROBE_AFTER).map(|_| state.room(64, || Some(100)));
-        assert_eq!(rooms.sum::<i64>(), PROBE);
+        assert_eq!(look(&mut state, 64, 100).await, 0);
+        assert_eq!(look(&mut state, 64, 110).await, 10);
+        assert_eq!(state.room(64, || panic!("read within POLL")), 10);
+
+        state.refused(110);
+        assert_eq!(look(&mut state, 64, 110).await, 0);
+        assert_eq!(look(&mut state, 64, 110 + LIMIT + 1).await, 64);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_queue_that_stays_full_is_probed_up_to_the_limit() {
+        let mut state = full();
+        let mut rooms = 0;
+        for _ in 0..PROBE_AFTER {
+            rooms += look(&mut state, 64, 100).await;
+        }
+        assert_eq!(rooms, PROBE);
         for _ in 0..1000 {
-            state.sent += state.room(64, || Some(100));
+            state.sent += look(&mut state, 64, 100).await;
         }
         assert_eq!(state.sent, LIMIT - 1);
     }
 
-    #[test]
-    fn a_full_queue_is_probed_with_one_packet_waiting() {
+    #[tokio::test(start_paused = true)]
+    async fn a_full_queue_is_probed_with_one_packet_waiting() {
         let mut state = full();
-        let granted = (0..PROBE_AFTER).any(|_| state.room(1, || Some(100)) == 1);
-        assert!(granted);
+        for _ in 1..PROBE_AFTER {
+            look(&mut state, 1, 100).await;
+        }
+        assert_eq!(look(&mut state, 1, 100).await, 1);
         // A batch of one asks again before it writes.
-        assert_eq!(state.room(1, || Some(100)), 1);
+        assert_eq!(look(&mut state, 1, 100).await, 1);
         state.sent += PROBE;
-        assert_eq!(state.room(1, || Some(100)), 0);
+        assert_eq!(look(&mut state, 1, 100).await, 0);
     }
 }

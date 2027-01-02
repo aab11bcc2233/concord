@@ -445,6 +445,10 @@ fn a_request_line_opens_http_whatever_its_method() {
         (b"PROPFIND /dav/ HTT", None),
         (b"get key", None),
     ] {
-        assert_eq!(opens_http(data), opens, "{}", data.escape_ascii());
+        assert_eq!(opens_http(data, &mut 0), opens, "{}", data.escape_ascii());
+        let mut passed = 0;
+        let mut told = (1..=data.len()).map(|len| opens_http(&data[..len], &mut passed));
+        let told = told.find_map(|told| told);
+        assert_eq!(told, opens, "byte by byte: {}", data.escape_ascii());
     }
 }

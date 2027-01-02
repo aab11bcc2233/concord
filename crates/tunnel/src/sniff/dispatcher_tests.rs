@@ -101,6 +101,7 @@ fn with_stubs(mut dispatcher: Dispatcher, stubs: Vec<(Stub, bool)>) -> Dispatche
     dispatcher.sniffers = stubs
         .into_iter()
         .map(|(stub, override_dest)| Configured {
+            kind: SnifferKind::Http,
             ports: vec![(0, u16::MAX)],
             override_dest: DestOverride::from_bool(override_dest),
             transport: Transport::Stream(Box::new(stub)),
@@ -144,14 +145,14 @@ async fn sniff_domain(
     dispatcher: &Dispatcher,
     reader: &mut ChunkedReader,
     head: &mut Vec<u8>,
-) -> Found {
-    let mut readings = [Reading {
+) -> Result<(ValidatedHost, DestOverride), SniffError> {
+    let mut reading = Reading {
         candidates: dispatcher.tcp_candidates(80).collect(),
-        found: None,
-    }];
-    let read = dispatcher.sniff_domain(reader, head, &mut readings).await;
-    let [reading] = readings;
-    reading.finish(read).unwrap()
+        ..Default::default()
+    };
+    let read = dispatcher.sniff_domain(reader, head, &mut reading).await;
+    let failed = read.err().unwrap_or(SniffError::AllFailed);
+    reading.own.ok_or(failed)
 }
 
 struct Case {
@@ -776,6 +777,7 @@ fn with_counting<S: DataSniffer + 'static>(sniffer: S) -> (Dispatcher, Seen) {
     let seen = Seen::default();
     let mut dispatcher = pure_ip();
     dispatcher.sniffers = vec![Configured {
+        kind: SnifferKind::Http,
         ports: vec![(0, u16::MAX)],
         override_dest: DestOverride::ReplaceHost,
         transport: Transport::Stream(Box::new(CountingSniffer {
